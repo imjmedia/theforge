@@ -395,8 +395,27 @@ describe("SystemSpecGraph Phase 2 deterministic compilers", () => {
     assert.match(er, /uuid id PK/);
     assert.match(er, /string tax_id UK/);
     assert.match(er, /uuid customer_id FK/);
-    assert.match(er, /CUSTOMER \|\|--o\{ INVOICE : "customer_id"/);
-    assert.doesNotMatch(er, /GHOST_ENTITY/);
+    assert.match(er, /customers \|\|--o\{ invoices : "customer_id"/);
+    assert.doesNotMatch(er, /ghost_entit/i);
+  });
+
+  it("el ER usa los mismos nombres de tabla que el DDL (tableName explícito)", () => {
+    const base = buildFullSpec();
+    const spec: SystemSpecGraph = {
+      ...base,
+      entities: [
+        {
+          name: "SesionOIDCLocal",
+          tableName: "sesiones_oidc_local",
+          primaryKey: "id",
+          indexes: [],
+          fields: [{ name: "id", type: "UUID", required: true, constraints: [] }],
+        },
+      ],
+    };
+    const er = compileSystemSpecToMermaidEr(spec);
+    assert.match(er, /^  sesiones_oidc_local \{$/m);
+    assert.match(compileDataContract({ ...spec, stack: { ...spec.stack, orm: "Drizzle" } }).content, /CREATE TABLE IF NOT EXISTS sesiones_oidc_local/);
   });
 
   it("compila SPEC.md v2 conciso y MDD canónico de 7 secciones", () => {

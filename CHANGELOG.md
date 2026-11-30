@@ -4,6 +4,11 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Fixed — El ER del MDD V2 usa los mismos nombres de tabla que el SQL
+
+- `compileSystemSpecToMermaidEr` derivaba el id de entidad del nombre lógico en mayúsculas (`SESION_OIDCLOCAL`, `DOCUMENTO`), distinto de la tabla del DDL (`sesiones_oidc_local`, `documentos`). Ahora usa `resolvePagTableName`, igual que `compile-sql-ddl`. Spec actualizado y uno nuevo.
+- Las relaciones del ER salen de `foreign_key` del grafo, igual que `REFERENCES` del SQL: si el grafo no declara FK, el ER no dibuja relaciones (es el caso de GhostDoc, por ADR-006 sin FK desde `registro_uso`).
+
 ### Fixed — Tecnologías del stack (python, react, vite) ya no se tratan como entidades de dominio
 
 - `suggestEntitiesFromProse` tomaba como entidad cualquier bullet de una palabra del BRD/DBGA/MDD, así que listas de stack generaban filas en la matriz CRUD, endpoints «journey core» `/api/v1/python|react|vite` y pantallas `PythonPage`/`ReactPage`/`VitePage`. Ahora descarta nombres de tecnología (`isStackTechName`, singular y plural).
