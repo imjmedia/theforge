@@ -82,10 +82,15 @@ import {
   printDesignSystemDocument,
   printMarkdownDocument,
 } from "../utils/printDocument";
-import { isTabVisibleForComplexity, type WorkshopDocTab } from "../utils/complexityTabs";
+import { resolveFallbackPanel } from "../utils/complexityTabs";
 import { isWorkshopFrozenDeliverableTab } from "@theforge/shared-types";
 import { evaluateTasksGenerationPrerequisites } from "../utils/tasksGenerationPrerequisites";
 import { isWorkshopAgentActivityPanel } from "../utils/workshopDocNav";
+import { isProjectMigrating } from "../utils/specEngineMigration";
+import { isV2CompiledReadonlyPanel, usesV2CompiledPanels } from "../utils/compiledSpecDocs";
+import { useMigrationWatcher } from "../hooks/useMigrationWatcher";
+import { EngineMigrationBanner, EngineMigrationLockOverlay } from "../components/EngineMigrationNotices";
+import { V2CompiledDocPanel } from "../components/V2CompiledDocPanel";
 import { fetchPluginArtifacts, PLUGIN_ARTIFACTS_CHANGED_EVENT } from "../utils/pluginApi";
 import {
   buildRegenerateSectionChatMessage,
@@ -108,6 +113,8 @@ interface WorkshopViewProps {
   onOpenSettings?: () => void;
   /** Abre el diálogo de renombrar (solo si el usuario es propietario). */
   onRenameProject?: () => void;
+  /** Abre el diálogo «Migrar a V2» (banner V1 y overlay de progreso). */
+  onOpenMigrateEngine?: () => void;
   mergeAudit?: {
     type: string;
     threadId?: string;
@@ -124,6 +131,7 @@ export default function WorkshopView({
   onBack,
   onOpenSettings,
   onRenameProject,
+  onOpenMigrateEngine,
   mergeAudit,
 }: WorkshopViewProps) {
   const project = useWorkshopStore((s) => s.project);
@@ -141,7 +149,21 @@ export default function WorkshopView({
   const workshopActiveDocPanel = useWorkshopStore((s) => s.workshopActiveDocPanel);
   const { view: stageDeliverableView } = useStageDeliverableView(projectId ?? null, activeStageId);
   const ssotFrozenPanel = isWorkshopFrozenDeliverableTab(workshopActiveDocPanel);
-  const deliverablesReadOnly = stageDeliverableView?.readOnly === true || ssotFrozenPanel;
+  /** Migración V1 → V2 en curso: el taller no permite generar ni editar. */
+  const specEngineMigrating = isProjectMigrating(project);
+  /** En V2 (no LEGACY) Contratos/Infra/AGENTS.md son documentos compilados de solo lectura. */
+  const v2CompiledPanel =
+    usesV2CompiledPanels({ specEngineVersion: project?.specEngineVersion, projectType: project?.projectType }) &&
+    isV2CompiledReadonlyPanel(workshopActiveDocPanel)
+      ? workshopActiveDocPanel
+      : null;
+  const deliverablesReadOnly =
+    stageDeliverableView?.readOnly === true || ssotFrozenPanel || specEngineMigrating || v2CompiledPanel !== null;
+  const fetchProjectForMigration = useWorkshopStore((s) => s.fetchProject);
+  // Desbloquea el taller sin recargar cuando una migración activa termina (aunque el diálogo esté cerrado).
+  useMigrationWatcher(projectId, project?.activeSpecEngineMigration, () => {
+    if (projectId) void fetchProjectForMigration(projectId);
+  });
   const patchWorkshopStage = useWorkshopStore((s) => s.patchWorkshopStage);
   const generateMddFromBenchmark = useWorkshopStore((s) => s.generateMddFromBenchmark);
   const generateMddUpstreamSync = useWorkshopStore((s) => s.generateMddUpstreamSync);
@@ -1732,26 +1754,26 @@ export default function WorkshopView({
     }
   }, [project?.projectType, centralPanel]);
 
-  /** LOW: no mostrar MDD / Blueprint / API — si el panel activo es uno oculto, ir a Spec */
+  /**
+   * Redirección única: si la complejidad, el tipo de proyecto o el motor (p. ej. tras migrar a V2)
+   * ocultan el panel activo, se pasa al panel de reemplazo sin recargar. Usa la misma
+   * complejidad efectiva y las mismas opciones que la barra y el sidebar.
+   */
   useEffect(() => {
-    if (complexity !== "LOW") return;
-    const hidden: DocPanel[] = ["mdd", "blueprint", "api-contracts"];
-    if (hidden.includes(centralPanel)) setCentralPanel("spec");
-  }, [complexity, centralPanel]);
-
-  /** MEDIUM: barra acotada a entregables de la matriz — redirige si el panel ya no aplica */
-  useEffect(() => {
-    if (complexity !== "MEDIUM" || !project) return;
-    if (isWorkshopAgentActivityPanel(centralPanel)) return;
-    const pt = project.projectType === "LEGACY" ? "LEGACY" : "NEW";
-    const tabOpts = {
-      projectType: pt as "NEW" | "LEGACY",
+    if (!project || isWorkshopAgentActivityPanel(centralPanel)) return;
+    const fallback = resolveFallbackPanel(centralPanel, effectiveComplexityForTabs, {
+      projectType: project.projectType ?? "NEW",
       legacyStageOrdinal: activeWorkshopStage?.ordinal ?? 1,
-      specEngineVersion: (project as { specEngineVersion?: "V1" | "V2" }).specEngineVersion,
-    };
-    if (isTabVisibleForComplexity(centralPanel as WorkshopDocTab, "MEDIUM", tabOpts)) return;
-    setCentralPanel(pt === "LEGACY" ? "mdd" : "spec");
-  }, [complexity, centralPanel, project?.projectType, activeWorkshopStage?.ordinal]);
+      specEngineVersion: project.specEngineVersion,
+    });
+    if (fallback) setCentralPanel(fallback);
+  }, [
+    effectiveComplexityForTabs,
+    project?.projectType,
+    project?.specEngineVersion,
+    activeWorkshopStage?.ordinal,
+    centralPanel,
+  ]);
 
   /** Etapas de modificación: MDD Inicial y BRD no aplican — redirigir a Modificación. */
   useEffect(() => {
@@ -1879,6 +1901,7 @@ export default function WorkshopView({
     centralPanel,
     effectiveComplexityForTabs: effectiveComplexityForTabs as WorkshopComplexityTier,
     isLegacyProject,
+    specEngineVersion: project?.specEngineVersion,
     benchmarkPhaseTab,
     phase0IsEmpty,
     phase0EntryMode,
@@ -2636,6 +2659,15 @@ export default function WorkshopView({
       <div className="shrink-0">
         <AIProviderBanner onOpenSettings={onOpenSettings} />
         <ComplexityPendingBanner />
+        {project && onOpenMigrateEngine ? (
+          <EngineMigrationBanner
+            projectId={projectId}
+            specEngineVersion={project.specEngineVersion}
+            projectType={project.projectType}
+            activeMigration={project.activeSpecEngineMigration}
+            onOpenMigrate={onOpenMigrateEngine}
+          />
+        ) : null}
         {!isLegacyProject ? (
           <MddUpstreamSyncBanner
             syncStatus={generationStatus?.mddUpstreamSync}
@@ -2693,7 +2725,15 @@ export default function WorkshopView({
             isLgLayout={isLgLayout}
             docBubbleMenuItems={docBubbleMenuItems}
           >
-            <WorkshopDocPanelContent {...workshopDocPanelContentProps} />
+            {v2CompiledPanel ? (
+              <V2CompiledDocPanel
+                panel={v2CompiledPanel}
+                projectId={projectId}
+                refreshKey={`${project?.mddContent?.length ?? 0}:${project?.specContent?.length ?? 0}`}
+              />
+            ) : (
+              <WorkshopDocPanelContent {...workshopDocPanelContentProps} />
+            )}
           </WorkshopDocPanel>
         }
         metricsColumn={
@@ -2805,7 +2845,15 @@ export default function WorkshopView({
           />
         }
         modals={
-          <WorkshopModals {...workshopModalsProps} />
+          <>
+            <WorkshopModals {...workshopModalsProps} />
+            {specEngineMigrating && project?.activeSpecEngineMigration ? (
+              <EngineMigrationLockOverlay
+                activeMigration={project.activeSpecEngineMigration}
+                onShowProgress={() => onOpenMigrateEngine?.()}
+              />
+            ) : null}
+          </>
         }
       />
     </div >

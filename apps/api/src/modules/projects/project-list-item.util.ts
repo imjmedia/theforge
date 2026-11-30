@@ -45,6 +45,8 @@ type ProjectListRow = {
   complexity: ComplexityLevel;
   complexityPending: unknown;
   projectType: Project["projectType"];
+  /** Motor de especificación (V1 clásico / V2 SystemSpecGraph). */
+  specEngineVersion?: Project["specEngineVersion"];
   theforgeProjectId: string | null;
   hasUxTeam: boolean;
   linkedLegacyProjectId: string | null;
@@ -87,6 +89,7 @@ export function toApiProjectListItem(
     complexity: project.complexity,
     complexityPending: project.complexityPending,
     projectType: project.projectType,
+    specEngineVersion: project.specEngineVersion ?? "V1",
     theforgeProjectId: project.theforgeProjectId,
     hasUxTeam: project.hasUxTeam,
     requireBrdTobeGate: false,

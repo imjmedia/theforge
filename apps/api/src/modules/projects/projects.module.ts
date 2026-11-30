@@ -41,6 +41,9 @@ import { ProjectLifecycleService } from "./project-lifecycle.service.js";
 import { ProjectPhase0Service } from "./project-phase0.service.js";
 import { ProjectNotionPortabilityService } from "./project-notion-portability.service.js";
 import { UpstreamPropagateService } from "./upstream-propagate.service.js";
+import { SpecEngineMigrationService } from "./spec-engine-migration.service.js";
+import { SpecEngineCompiledService } from "./spec-engine-compiled.service.js";
+import { SpecEngineMigrationGuard } from "./spec-engine-migration.guard.js";
 import { PluginModule } from "../../plugins/plugin.module.js";
 
 @Module({
@@ -89,7 +92,10 @@ import { PluginModule } from "../../plugins/plugin.module.js";
     ProjectSddReconcileService,
     ProjectLifecycleService,
     UpstreamPropagateService,
+    SpecEngineMigrationService,
+    SpecEngineCompiledService,
+    SpecEngineMigrationGuard,
   ],
-  exports: [ProjectsService, ProjectIntegrationService, IntegrationAgentService, ProjectMergeService, PROJECTS_ORCHESTRATOR_PORT, DeliverablesQueueService, ProjectGenerationGuardService, PlanValidationService, UpstreamPropagateService],
+  exports: [ProjectsService, ProjectIntegrationService, IntegrationAgentService, ProjectMergeService, PROJECTS_ORCHESTRATOR_PORT, DeliverablesQueueService, ProjectGenerationGuardService, PlanValidationService, UpstreamPropagateService, SpecEngineMigrationGuard],
 })
 export class ProjectsModule { }

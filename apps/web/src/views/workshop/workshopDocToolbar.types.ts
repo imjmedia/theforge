@@ -95,6 +95,8 @@ export type WorkshopDocToolbarProps = {
   centralPanel: string;
   effectiveComplexityForTabs: WorkshopComplexityTier;
   isLegacyProject: boolean;
+  /** Motor de especificación del proyecto (rótulos del encabezado del panel). */
+  specEngineVersion?: "V1" | "V2";
   benchmarkPhaseTab: "fase0" | "benchmark";
   docEditToolbarToggle: WorkshopDocEditToolbarToggle | null;
   viewModes: WorkshopDocToolbarViewModes;

@@ -47,4 +47,22 @@ describe("system-spec JIT tools", () => {
     assert.equal(r.contracts.entities.length, 1);
     assert.equal(r.contracts.endpoints.length, 1);
   });
+  test("get_spec_engine_migration_preview llama a la API y devuelve el JSON", async () => {
+    const calls: string[] = [];
+    const h2 = createSystemSpecHandlers({
+      ...(api as object),
+      get: async (path: string) => {
+        calls.push(path);
+        return { eligible: true };
+      },
+    } as never);
+    const r = JSON.parse(await h2.get_spec_engine_migration_preview({ projectId: "p 1" }));
+    assert.deepEqual(r, { eligible: true });
+    assert.deepEqual(calls, ["/projects/p%201/spec-engine/migration-preview"]);
+  });
+  test("get_spec_engine_migration_preview valida projectId y no expone escrituras", async () => {
+    const r = JSON.parse(await h.get_spec_engine_migration_preview({}));
+    assert.match(r.error, /Argumentos inválidos/);
+    assert.equal(h.migrate_spec_engine, undefined);
+  });
 });

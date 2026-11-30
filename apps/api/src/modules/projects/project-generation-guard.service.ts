@@ -5,6 +5,7 @@ import {
   buildGenerationGates,
   effectiveMddUpstreamSyncStatus,
   evaluateGenerationGate,
+  isExclusiveGenerationJob,
   toMddUpstreamSyncStatus,
   activeGenerationLabel,
   type GenerationJobSnapshot,
@@ -12,7 +13,9 @@ import {
   type ProjectGenerationDashboardSummary,
   type ProjectGenerationStatus,
 } from "@theforge/shared-types";
+import { PrismaService } from "../../prisma/prisma.service.js";
 import { ProjectsService } from "./projects.service.js";
+import { assertProjectNotMigrating } from "./spec-engine-migration.guard.js";
 import { DeliverablesQueueService } from "./deliverables-queue.service.js";
 import { MddQueueService } from "../ai-analysis/mdd/mdd-queue.service.js";
 import { MddUpstreamSyncService } from "../ai-analysis/mdd/mdd-upstream-sync.service.js";
@@ -49,6 +52,7 @@ export class ProjectGenerationGuardService {
     @Inject(forwardRef(() => MddUpstreamSyncService))
     private readonly mddUpstreamSync: MddUpstreamSyncService,
     private readonly mddCoherence: MddCoherenceService,
+    private readonly prisma: PrismaService,
   ) {}
 
   registerMddStream(projectId: string): void {
@@ -89,6 +93,11 @@ export class ProjectGenerationGuardService {
   }
 
   async assertCanEnqueue(projectId: string, type: GenerationJobType): Promise<void> {
+    // El `Map` en memoria no cubre réplicas: una migración PENDING/RUNNING en BD bloquea todo encolado.
+    // Los jobs exclusivos (migrar/rollback) se saltan la comprobación: su propia fila ya existe.
+    if (!isExclusiveGenerationJob(type)) {
+      await assertProjectNotMigrating(this.prisma, projectId);
+    }
     const status = await this.getStatus(projectId);
     const gate = evaluateGenerationGate({
       complexity: status.complexity,

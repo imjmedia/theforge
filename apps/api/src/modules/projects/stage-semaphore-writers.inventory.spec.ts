@@ -24,6 +24,8 @@ const ALLOWED_DOC_WRITERS = new Set([
   "stage-deliverable-persist.util.ts",
   "mdd-manual-audit.service.ts",
   "document-clarify.util.ts",
+  // Migración V1→V2: persiste MDD/SPEC compilados en una transacción con CAS y los restaura en el rollback.
+  "spec-engine-migration.service.ts",
 ]);
 
 /** Único escritor de `Stage.status` / `precisionScore` por evaluación del núcleo. */
@@ -34,6 +36,8 @@ const ALLOWED_SEMAPHORE_STATUS_WRITERS = new Set([
   "project-notion-import.util.ts",
   "project-notion-portability.service.ts",
   "project-merge.service.ts",
+  // Rollback de migración V1→V2: restaura el semáforo del snapshot (CAS sobre updatedAt).
+  "spec-engine-migration.service.ts",
 ]);
 
 const STAGE_UPDATE_BLOCK_RE =

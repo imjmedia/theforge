@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { pickPrimaryStageFromApi, resolveTasksSsotFromProjectApi } from "../mcp-ssot.util.js";
 import type { McpApiClient, McpHandler, McpTool } from "../mcp-tool.types.js";
 
@@ -7,7 +8,20 @@ const arr = (v: unknown): Rec[] => (Array.isArray(v) ? v.filter(isRec) : []);
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const lc = (v: unknown): string => str(v).toLowerCase();
 
+/** Argumentos de `get_spec_engine_migration_preview`. */
+const migrationPreviewArgsSchema = z.object({ projectId: z.string().min(1) });
+
 export const SYSTEM_SPEC_TOOLS: McpTool[] = [
+  {
+    name: "get_spec_engine_migration_preview",
+    description:
+      "Solo lectura: vista previa de la migración de motor V1 → V2 de un proyecto (elegibilidad, bloqueos, avisos, estimación de tokens). No invoca LLM ni migra; aplicar/revertir NO se expone por MCP.",
+    inputSchema: {
+      type: "object",
+      properties: { projectId: { type: "string" } },
+      required: ["projectId"],
+    },
+  },
   {
     name: "get_entity_contract",
     description:
@@ -107,6 +121,12 @@ function normPath(p: string): string {
 
 export function createSystemSpecHandlers(api: McpApiClient): Record<string, McpHandler> {
   return {
+    async get_spec_engine_migration_preview(args) {
+      const parsed = migrationPreviewArgsSchema.safeParse(args);
+      if (!parsed.success) return err("Argumentos inválidos: se requiere projectId", { issues: parsed.error.issues });
+      const preview = await api.get(`/projects/${encodeURIComponent(parsed.data.projectId)}/spec-engine/migration-preview`);
+      return JSON.stringify(preview);
+    },
     async get_entity_contract(args) {
       const name = str(args.entityName);
       const r = await load(api, args);

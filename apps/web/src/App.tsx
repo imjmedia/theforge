@@ -28,6 +28,7 @@ import UsersView from "./views/UsersView";
 import { CreateProjectWizardDialog } from "./components/CreateProjectWizardDialog";
 import { ProjectMergeDialog } from "./components/ProjectMergeDialog";
 import { ProjectSettingsDialog } from "./components/ProjectSettingsDialog";
+import { MigrateEngineDialog, type MigrationFinishedContext } from "./components/MigrateEngineDialog";
 import { CreateProjectGroupDialog } from "./components/CreateProjectGroupDialog";
 import { CloneProjectDialog } from "./components/CloneProjectDialog";
 import { ProjectFolderTile } from "./components/ProjectFolderTile";
@@ -176,6 +177,10 @@ export default function App() {
   const [mergeDialogOpen, setMergeDialogOpen] = useState(false);
   const [settingsTarget, setSettingsTarget] = useState<Project | null>(null);
   const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
+  /** Proyecto para el que se abre el diálogo «Migrar a V2» (desde Configuración o el banner del taller). */
+  const [migrateTarget, setMigrateTarget] = useState<{ id: string; name: string } | null>(null);
+  const [migrateOpen, setMigrateOpen] = useState(false);
+  const storeProjectForEngine = useWorkshopStore((s) => s.project);
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [createGroupDialogOpen, setCreateGroupDialogOpen] = useState(false);
   const [createGroupLoading, setCreateGroupLoading] = useState(false);
@@ -548,6 +553,31 @@ export default function App() {
     setSettingsTarget(project);
     setSettingsDialogOpen(true);
   }, [canOpenProjectSettings]);
+
+  /** Tras migrar o revertir: refresca el proyecto abierto (el menú cambia sin recargar) y el listado. */
+  const handleMigrationFinished = useCallback(
+    async (ctx: MigrationFinishedContext) => {
+      const store = useWorkshopStore.getState();
+      const openId = store.project?.id;
+      const affected = [ctx.sourceProjectId, ctx.targetProjectId];
+      if (openId && affected.includes(openId)) {
+        await store.fetchProject(openId).catch(() => null);
+      }
+      await refreshDashboard();
+    },
+    [refreshDashboard],
+  );
+
+  /** Modo clone: abre la copia V2 en el taller. */
+  const openMigratedProject = useCallback(async (id: string) => {
+    try {
+      const r = await apiFetch(`${API_BASE}/projects/${id}`);
+      const data = r.ok ? ((await r.json()) as { name?: string }) : null;
+      setWorkshopProject({ id, name: data?.name ?? "Proyecto V2" } as Project);
+    } catch {
+      setWorkshopProject({ id, name: "Proyecto V2" } as Project);
+    }
+  }, []);
 
   const patchProject = useCallback(
     async (projectId: string, data: { name?: string; groupId?: string }) => {
@@ -965,6 +995,25 @@ export default function App() {
         currentApproach={settingsTarget?.approach ?? "DOMAIN_FIRST"}
         currentProjectType={settingsTarget?.projectType ?? "NEW"}
         currentUxDesignSource={settingsTarget?.uxDesignSource ?? ""}
+        currentSpecEngineVersion={
+          (storeProjectForEngine?.id === settingsTarget?.id
+            ? storeProjectForEngine?.specEngineVersion
+            : undefined) ?? settingsTarget?.specEngineVersion
+        }
+        activeMigrationStatus={
+          storeProjectForEngine?.id === settingsTarget?.id
+            ? storeProjectForEngine?.activeSpecEngineMigration?.status
+            : null
+        }
+        onMigrateEngine={
+          settingsTarget
+            ? () => {
+                setMigrateTarget({ id: settingsTarget.id, name: settingsTarget.name });
+                setMigrateOpen(true);
+                setSettingsDialogOpen(false);
+              }
+            : undefined
+        }
         groups={projectGroups.map((g) => ({ id: g.id, name: g.name, isDefault: g.isDefault }))}
         canEditName={settingsTarget ? canRenameProject(settingsTarget) : false}
         canEditGroup={isAdmin}
@@ -987,6 +1036,25 @@ export default function App() {
             : undefined
         }
       />
+
+      {migrateTarget ? (
+        <MigrateEngineDialog
+          open={migrateOpen}
+          onOpenChange={setMigrateOpen}
+          projectId={migrateTarget.id}
+          projectName={migrateTarget.name}
+          shared={
+            (storeProjectForEngine?.id === migrateTarget.id
+              ? storeProjectForEngine?.visibility
+              : projects.find((p) => p.id === migrateTarget.id)?.visibility) === "SHARED"
+          }
+          activeMigration={
+            storeProjectForEngine?.id === migrateTarget.id ? storeProjectForEngine?.activeSpecEngineMigration : null
+          }
+          onFinished={handleMigrationFinished}
+          onOpenProject={(id) => void openMigratedProject(id)}
+        />
+      ) : null}
 
       <ProjectPortabilityDialog
         open={portabilityOpen}
@@ -1311,6 +1379,10 @@ export default function App() {
                       ? () => openSettingsDialog(workshopProject)
                       : undefined
                   }
+                  onOpenMigrateEngine={() => {
+                    setMigrateTarget({ id: workshopProject.id, name: workshopProject.name });
+                    setMigrateOpen(true);
+                  }}
                   mergeAudit={mergeAuditHint}
                 />
               </Suspense>

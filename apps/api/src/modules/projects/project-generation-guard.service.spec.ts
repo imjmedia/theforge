@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { ProjectGenerationGuardService } from "./project-generation-guard.service.js";
 
 function makeGuard(): ProjectGenerationGuardService {
-  return new ProjectGenerationGuardService({} as never, {} as never, {} as never, {} as never, {} as never);
+  return new ProjectGenerationGuardService({} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
 }
 
 describe("ProjectGenerationGuardService MDD stream registry", () => {

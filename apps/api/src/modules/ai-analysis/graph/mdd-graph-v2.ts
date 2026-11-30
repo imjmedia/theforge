@@ -15,8 +15,16 @@ import {
 } from "@theforge/shared-types";
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import type { InvokableLlm } from "../utils/mdd-llm-retry.util.js";
-import { invokeLlmStructured } from "../utils/mdd-llm-structured.util.js";
+import type { InvokableLlm, InvokeWithRetryOptions } from "../utils/mdd-llm-retry.util.js";
+import { defaultExtractJson, invokeLlmStructured, type InvokeLlmStructuredArgs } from "../utils/mdd-llm-structured.util.js";
+import { createLlmAbortError } from "../utils/mdd-llm-stream-invoke.util.js";
+import {
+  resolveMddV2ArchitectBudgetMs,
+  resolveMddV2AuditorBudgetMs,
+  resolveMddV2ClarifierBudgetMs,
+} from "../utils/mdd-llm-timeout.util.js";
+import { normalizeSystemSpecDraft } from "../utils/system-spec-normalize.util.js";
+import { zodToCompactJsonSchema } from "../utils/zod-json-schema.util.js";
 
 function loadV2Prompt(filename: string, fallback: string): string {
   const candidates = [
@@ -72,9 +80,64 @@ type AuditorOutput = z.infer<typeof auditorOutputSchema>;
 
 const specSchema = systemSpecGraphSchema as unknown as z.ZodType<SystemSpecGraph>;
 
+/** Ejemplo mínimo válido de `SystemSpecGraph` que se muestra al arquitecto junto al esquema. */
+export const SYSTEM_SPEC_MINIMAL_EXAMPLE = {
+  version: "2.0.0",
+  projectName: "Demo",
+  summary: "Resumen en una frase.",
+  stack: {
+    runtime: "Node.js 20",
+    backendFramework: "NestJS 10",
+    frontendFramework: "React 18",
+    database: "PostgreSQL 16",
+    orm: "Prisma 5",
+    queue: "BullMQ",
+    packageManager: "pnpm",
+  },
+  scope: {
+    inScope: ["Gestión de clientes"],
+    outOfScope: ["Facturación electrónica"],
+    actors: [{ name: "admin", description: "Administra el sistema" }],
+  },
+  entities: [
+    {
+      name: "Customer",
+      tableName: "customers",
+      primaryKey: "id",
+      fields: [
+        { name: "id", type: "UUID", required: true, constraints: [{ type: "unique" }] },
+        { name: "email", type: "VARCHAR(255)", required: true, constraints: [{ type: "unique" }, { type: "index" }] },
+      ],
+    },
+  ],
+  security: { rbacMatrix: [{ role: "admin", resource: "Customer", actions: ["manage"] }] },
+};
+
+/**
+ * Bloque de prompt con el JSON Schema de `systemSpecGraphSchema` (campos requeridos y enums) y un ejemplo mínimo.
+ * El prompt del arquitecto habla de «el esquema provisto»: sin este bloque el modelo inventa la forma del grafo.
+ */
+export function buildSystemSpecSchemaPrompt(): string {
+  const schema = JSON.stringify(zodToCompactJsonSchema(systemSpecGraphSchema));
+  return [
+    "## Esquema JSON requerido (SystemSpecGraph)",
+    "Tu respuesta debe ser UN objeto JSON que cumpla este JSON Schema. Los campos que no están en `required` pueden omitirse.",
+    "Reglas de forma: `constraints` es un array de OBJETOS `{type: required|unique|index|default|foreign_key, value?, reference?}` (nunca strings como \"PK\"; la clave primaria va en `entity.primaryKey`); todos los campos de `stack` son STRINGS (p. ej. \"PostgreSQL 16\", nunca objetos).",
+    "```json",
+    schema,
+    "```",
+    "Ejemplo mínimo válido (amplíalo con todo lo que pida el alcance):",
+    "```json",
+    JSON.stringify(SYSTEM_SPEC_MINIMAL_EXAMPLE),
+    "```",
+  ].join("\n");
+}
+
 export const MddV2StateAnnotation = Annotation.Root({
   dbgaContent: Annotation<string>(),
   brdContent: Annotation<string | undefined>(),
+  /** Nombre del proyecto: se inyecta de forma determinista en `SystemSpecGraph.projectName` (no lo decide el LLM). */
+  projectName: Annotation<string | undefined>(),
   autonomous: Annotation<boolean | undefined>(),
   skipAuditor: Annotation<boolean | undefined>(),
   clarifiedScope: Annotation<string | undefined>(),
@@ -92,34 +155,138 @@ export const MddV2StateAnnotation = Annotation.Root({
 });
 export type MddV2State = typeof MddV2StateAnnotation.State;
 
+/** Presupuesto wall-clock total (ms) por nodo LLM; por defecto lo fijan `resolveMddV2*BudgetMs()`. */
+export type MddV2NodeBudgets = {
+  clarifierMs?: number;
+  architectMs?: number;
+  auditorMs?: number;
+};
+
 export type MddGraphV2Options = {
   llm: InvokableLlm;
+  /** LLM del clarifier (tope de tokens propio); por defecto `llm`. */
+  clarifierLlm?: InvokableLlm;
+  /** LLM del arquitecto (tope de tokens propio); por defecto `llm`. */
+  architectLlm?: InvokableLlm;
   /** LLM del auditor; por defecto `llm`. */
   auditorLlm?: InvokableLlm;
   onNodeStart?: (nodeName: string) => void;
+  /** Presupuestos por nodo; cada nodo falla de forma explícita al agotarlo (nunca queda colgado). */
+  budgets?: MddV2NodeBudgets;
+  /** Solo pruebas: opciones de transporte/presupuesto reenviadas a `invokeLlmStructured` (`backoffMs`, `minAttemptBudgetMs`, `now`…). */
+  invokeOverrides?: Partial<
+    InvokeWithRetryOptions &
+      Pick<InvokeLlmStructuredArgs<unknown>, "minAttemptBudgetMs" | "now" | "setTimer" | "clearTimer">
+  >;
 };
+
+type LlmFailure = {
+  reason: "transport" | "invalid" | "aborted" | "deadline";
+  attempts: number;
+  lastError?: string;
+};
+
+/** Mensaje legible (en español) del fallo de un nodo LLM, apto para mostrarse al usuario. */
+function describeLlmFailure(label: string, budgetMs: number, res: LlmFailure): string {
+  const detail = res.lastError ? ` (${res.lastError.slice(0, 200)})` : "";
+  switch (res.reason) {
+    case "deadline":
+      return `${label}: el modelo no respondió dentro del presupuesto de ${Math.round(budgetMs / 1000)} s${detail}. Reintenta la generación.`;
+    case "transport":
+      return `${label}: fallo de comunicación con el modelo${detail}.`;
+    case "invalid":
+      return `${label}: el modelo devolvió una salida que no cumple el esquema tras ${res.attempts} intento(s)${detail}.`;
+    default:
+      return `${label}: ejecución cancelada.`;
+  }
+}
 
 function briefOf(state: MddV2State): string {
   const brd = state.brdContent?.trim();
   return `${brd ? `## BRD\n${brd}\n\n` : ""}## Brief\n${state.dbgaContent ?? ""}`;
 }
 
+/** Tope de caracteres del JSON previo que se re-envía en una reparación. */
+const REPAIR_PREVIOUS_JSON_MAX_CHARS = 120_000;
+/** Fracción del presupuesto del nodo arquitecto para el primer intento (incluida su reparación de esquema); el resto queda para la reparación referencial. */
+export const ARCHITECT_FIRST_ATTEMPT_BUDGET_RATIO = 0.5;
+/** Marcador explícito cuando el JSON previo no cabe: el modelo debe regenerar completo, no continuar el truncado. */
+export const REPAIR_TRUNCATION_MARKER =
+  "…\n[JSON RECORTADO POR TAMAÑO: lo anterior NO es el grafo completo; regenera el grafo COMPLETO corrigiendo los errores]";
+
+/**
+ * Extractor de JSON del arquitecto: extrae el JSON, lo normaliza (`normalizeSystemSpecDraft`) e inyecta el
+ * `projectName` del proyecto ANTES de la validación zod. Si el texto no es JSON parseable lo devuelve intacto
+ * para que zod/`parseStructured` reporten el error habitual.
+ */
+export function createArchitectExtractJson(projectName?: string): (text: string) => string | null {
+  return (text) => {
+    const json = defaultExtractJson(text);
+    if (!json) return null;
+    try {
+      return JSON.stringify(
+        normalizeSystemSpecDraft(JSON.parse(json) as unknown, {
+          projectName,
+          onDiscard: (d) =>
+            console.warn(`[ArchitectStructuredV2] normalización: ${d.entity}.${d.field} «${d.raw}» — ${d.reason}`),
+        }),
+      );
+    } catch {
+      return json;
+    }
+  };
+}
+
+/**
+ * Mensajes de reparación del arquitecto: SOLO el prompt de sistema, el esquema, los errores y el JSON previo
+ * (sin reenviar el brief completo, que ya quedó plasmado en el JSON previo).
+ */
+export function buildArchitectRepairMessages(previous: string, errors: string[]): [SystemMessage, HumanMessage] {
+  const prev =
+    previous.length > REPAIR_PREVIOUS_JSON_MAX_CHARS
+      ? `${previous.slice(0, REPAIR_PREVIOUS_JSON_MAX_CHARS)}${REPAIR_TRUNCATION_MARKER}`
+      : previous;
+  return [
+    new SystemMessage(ARCHITECT_STRUCTURED_V2_PROMPT),
+    new HumanMessage(
+      `${buildSystemSpecSchemaPrompt()}\n\n## Errores a corregir\nTu respuesta anterior no cumple el esquema. Corrige exactamente estos errores y devuelve el grafo COMPLETO, solo JSON:\n${errors.join("\n")}\n\n## JSON previo\n${prev}`,
+    ),
+  ];
+}
+
 export function createMddGraphV2(options: MddGraphV2Options) {
-  const { llm, onNodeStart } = options;
+  const { llm, onNodeStart, invokeOverrides } = options;
+  const clarifierLlm = options.clarifierLlm ?? llm;
+  const architectLlm = options.architectLlm ?? llm;
   const auditorLlm = options.auditorLlm ?? llm;
+  const clarifierBudgetMs = options.budgets?.clarifierMs ?? resolveMddV2ClarifierBudgetMs();
+  const architectBudgetMs = options.budgets?.architectMs ?? resolveMddV2ArchitectBudgetMs();
+  const auditorBudgetMs = options.budgets?.auditorMs ?? resolveMddV2AuditorBudgetMs();
+  const clock = invokeOverrides?.now ?? Date.now;
   const start = (name: string) => onNodeStart?.(name);
 
   const clarifier = async (state: MddV2State): Promise<Partial<MddV2State>> => {
     start("clarifier");
     const res = await invokeLlmStructured<ClarifierOutput>({
-      llm,
+      ...invokeOverrides,
+      llm: clarifierLlm,
       messages: [new SystemMessage(CLARIFIER_V2_PROMPT), new HumanMessage(briefOf(state))],
       schema: clarifierOutputSchema as unknown as z.ZodType<ClarifierOutput>,
       tag: "ClarifierV2",
       repairAttempts: 1,
+      deadlineMs: clarifierBudgetMs,
+      hardTimeoutMs: clarifierBudgetMs,
     });
     if (!res.ok) {
-      // Fallo no fatal: se continúa con el brief tal cual.
+      if (res.reason === "aborted") throw createLlmAbortError("ClarifierV2");
+      console.warn(`[MddV2] clarifier falló (${res.reason}): ${res.lastError ?? "sin detalle"}`);
+      // Un proveedor que no responde en todo el presupuesto tampoco responderá al arquitecto: falla rápido.
+      if (res.reason === "deadline") {
+        return {
+          lastStepFailed: { node: "clarifier", error: describeLlmFailure("Clarificador", clarifierBudgetMs, res) },
+        };
+      }
+      // Salida inválida o transporte: no fatal, se continúa con el brief tal cual.
       return { clarifiedScope: state.dbgaContent };
     }
     const out = res.value;
@@ -132,46 +299,72 @@ export function createMddGraphV2(options: MddGraphV2Options) {
 
   const architectStructured = async (state: MddV2State): Promise<Partial<MddV2State>> => {
     start("architect_structured");
+    const startedAt = clock();
     const baseMessages = [
       new SystemMessage(ARCHITECT_STRUCTURED_V2_PROMPT),
-      new HumanMessage(`${briefOf(state)}\n\n## Alcance clarificado\n${state.clarifiedScope ?? ""}`),
+      new HumanMessage(
+        `${briefOf(state)}\n\n## Alcance clarificado\n${state.clarifiedScope ?? ""}\n\n${buildSystemSpecSchemaPrompt()}`,
+      ),
     ];
+    // El primer intento (con su reparación de esquema) no puede consumir todo el nodo: reserva la mitad para la
+    // reparación referencial, que regenera el grafo completo (hasta 65K tokens) y necesita presupuesto propio.
+    const firstAttemptMs = Math.floor(architectBudgetMs * ARCHITECT_FIRST_ATTEMPT_BUDGET_RATIO);
+    const extractJson = createArchitectExtractJson(state.projectName);
     const first = await invokeLlmStructured<SystemSpecGraph>({
-      llm,
+      ...invokeOverrides,
+      llm: architectLlm,
       messages: baseMessages,
+      extractJson,
+      buildRepairMessages: ({ previousText, issues }) => buildArchitectRepairMessages(previousText, issues),
       schema: specSchema,
       tag: "ArchitectStructuredV2",
       repairAttempts: 1,
+      deadlineMs: firstAttemptMs,
+      hardTimeoutMs: firstAttemptMs,
     });
     if (!first.ok) {
-      return { lastStepFailed: { node: "architect_structured", error: `LLM ${first.reason}` } };
+      if (first.reason === "aborted") throw createLlmAbortError("ArchitectStructuredV2");
+      const error = describeLlmFailure("Arquitecto", firstAttemptMs, first);
+      console.warn(`[ArchitectStructuredV2] nodo fallido (${first.reason}): ${error}`);
+      return { lastStepFailed: { node: "architect_structured", error } };
     }
     let spec = first.value;
     let validation = validateSystemSpecGraph(spec);
     if (!validation.ok) {
+      // El presupuesto del nodo es compartido: la reparación referencial solo dispone de lo que queda.
+      const remainingMs = architectBudgetMs - (clock() - startedAt);
       const retry = await invokeLlmStructured<SystemSpecGraph>({
-        llm,
-        messages: [
-          ...baseMessages,
-          new HumanMessage(
-            `El grafo falló la validación de integridad referencial. Corrige exactamente estos errores y devuelve el grafo completo:\n${validation.errors
-              .map((e) => `- ${e}`)
-              .join("\n")}\n\nGrafo previo:\n${JSON.stringify(spec).slice(0, 12_000)}`,
-          ),
-        ],
+        ...invokeOverrides,
+        llm: architectLlm,
+        messages: buildArchitectRepairMessages(
+          // JSON íntegro: si no cabe, `buildArchitectRepairMessages` lo recorta con marcador explícito (no pre-truncar aquí).
+          JSON.stringify(spec),
+          [
+            "El grafo falló la validación de integridad referencial:",
+            ...validation.errors.map((e) => `- ${e}`),
+          ],
+        ),
+        extractJson,
+        buildRepairMessages: ({ previousText, issues }) => buildArchitectRepairMessages(previousText, issues),
         schema: specSchema,
         tag: "ArchitectStructuredV2Retry",
         repairAttempts: 1,
+        deadlineMs: Math.max(0, remainingMs),
+        hardTimeoutMs: Math.max(0, remainingMs),
       });
+      let retryNote = "";
       if (retry.ok) {
         spec = retry.value;
         validation = validateSystemSpecGraph(spec);
+      } else {
+        if (retry.reason === "aborted") throw createLlmAbortError("ArchitectStructuredV2Retry");
+        retryNote = ` (la reparación falló: ${retry.reason})`;
       }
       if (!validation.ok) {
         return {
           lastStepFailed: {
             node: "architect_structured",
-            error: `Integridad referencial: ${validation.errors.slice(0, 5).join("; ")}`,
+            error: `Arquitecto: integridad referencial del grafo${retryNote}: ${validation.errors.slice(0, 5).join("; ")}`,
           },
         };
       }
@@ -200,13 +393,21 @@ export function createMddGraphV2(options: MddGraphV2Options) {
     const spec = state.systemSpecGraph;
     if (!spec) return {};
     const res = await invokeLlmStructured<AuditorOutput>({
+      ...invokeOverrides,
       llm: auditorLlm,
       messages: [new SystemMessage(DOMAIN_AUDITOR_V2_PROMPT), new HumanMessage(JSON.stringify(spec))],
       schema: auditorOutputSchema as unknown as z.ZodType<AuditorOutput>,
       tag: "DomainAuditorV2",
       repairAttempts: 1,
+      deadlineMs: auditorBudgetMs,
+      hardTimeoutMs: auditorBudgetMs,
     });
-    if (!res.ok) return { auditorRan: true };
+    if (!res.ok) {
+      if (res.reason === "aborted") throw createLlmAbortError("DomainAuditorV2");
+      // El MDD ya está compilado: el auditor es opcional y su fallo no invalida el resultado.
+      console.warn(`[MddV2] auditor omitido (${res.reason}): ${describeLlmFailure("Auditor", auditorBudgetMs, res)}`);
+      return { auditorRan: true };
+    }
     return {
       auditorRan: true,
       auditorFeedback: res.value.summary,
@@ -221,7 +422,7 @@ export function createMddGraphV2(options: MddGraphV2Options) {
     .addNode("domain_auditor", domainAuditor)
     .addEdge(START, "clarifier")
     .addConditionalEdges("clarifier", (s: MddV2State) =>
-      s.managerQuestions && s.managerQuestions.length > 0 ? END : "architect_structured",
+      s.lastStepFailed || (s.managerQuestions && s.managerQuestions.length > 0) ? END : "architect_structured",
     )
     .addConditionalEdges("architect_structured", (s: MddV2State) =>
       s.lastStepFailed || !s.systemSpecGraph ? END : "deterministic_compiler",

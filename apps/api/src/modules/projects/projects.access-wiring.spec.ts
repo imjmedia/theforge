@@ -50,6 +50,12 @@ describe("ProjectsController: nivel de acceso por handler", () => {
     }
   });
 
+  it("spec-engine/compiled exige read sobre el proyecto :id", () => {
+    const spec = oneSpec(ProjectsController, "specEngineCompiledArtifacts");
+    assert.equal(spec.level, "read");
+    assert.equal(spec.key ?? "id", "id");
+  });
+
   it("PATCH :id exige contribute", () => {
     assert.equal(oneSpec(ProjectsController, "update").level, "contribute");
   });
@@ -78,6 +84,21 @@ describe("ProjectsController: nivel de acceso por handler", () => {
   it("los jobs por proyecto se autorizan con read en la ruta (la decisión fina va en assertJobAccess)", () => {
     for (const method of ["deliverablesJobStatus", "deliverablesJobStream", "mddJobStatus", "cancelMddJob", "cancelDeliverablesJob"]) {
       assert.equal(oneSpec(ProjectsController, method).level, "read", method);
+    }
+  });
+
+  it("migración de motor V1→V2: read para preview/estado, spend para migrar/cancelar, manage para rollback", () => {
+    for (const [method, level] of [
+      ["specEngineMigrationPreview", "read"],
+      ["listSpecEngineMigrations", "read"],
+      ["getSpecEngineMigration", "read"],
+      ["startSpecEngineMigration", "spend"],
+      ["cancelSpecEngineMigration", "spend"],
+      ["rollbackSpecEngineMigration", "manage"],
+    ] as const) {
+      const spec = oneSpec(ProjectsController, method);
+      assert.equal(spec.level, level, method);
+      assert.equal(spec.key ?? "id", "id", method);
     }
   });
 

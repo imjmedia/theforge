@@ -43,8 +43,60 @@ export interface TabVisibilityOpts {
   specEngineVersion?: SpecEngineVersion;
 }
 
-/** Pestañas de prosa técnica v1 redundantes en motor V2. */
-const V2_HIDDEN_TABS: WorkshopDocTab[] = ["blueprint", "architecture", "logic-flows", "agent-governance"];
+/**
+ * Pestañas v1 que el motor V2 oculta en proyectos no LEGACY: prosa técnica redundante
+ * (Arquitectura, Flujos, Blueprint) y Historias de usuario (fusionadas en «Casos y H.U.»).
+ */
+const V2_HIDDEN_TABS: WorkshopDocTab[] = ["blueprint", "architecture", "logic-flows", "user-stories"];
+
+/** Todas las pestañas de documento conocidas (orden estable para `getVisibleWorkshopTabs`). */
+export const ALL_WORKSHOP_DOC_TABS: readonly WorkshopDocTab[] = [
+  "benchmark",
+  "legacy",
+  "mdd-inicial",
+  "brd",
+  "mdd",
+  "spec",
+  "architecture",
+  "use-cases",
+  "user-stories",
+  "blueprint",
+  "ux-ui-guide",
+  "ui-screens",
+  "api-contracts",
+  "logic-flows",
+  "agent-governance",
+  "tasks",
+  "infra",
+  "integration",
+  "adrs",
+  "aem",
+  "handoff-spec",
+  "design-screens",
+  "design-data-needs",
+  "design-contract",
+];
+
+type ComplexityTier = "LOW" | "MEDIUM" | "HIGH";
+
+/**
+ * Matriz V2 (NEW / DESIGN_FIRST): pestañas que dependen de la complejidad.
+ * `mdd` e `infra` (compilados) y `use-cases` (vista unificada «Casos y H.U.») solo en HIGH;
+ * el resto de entregables V2 se muestra en todas las complejidades.
+ */
+const V2_HIGH_ONLY_TABS: WorkshopDocTab[] = ["mdd", "use-cases", "infra"];
+
+/** Pestañas V2 visibles en cualquier complejidad (además de las de diseño/AEM/etc. resueltas antes). */
+const V2_ALWAYS_TABS: WorkshopDocTab[] = [
+  "benchmark",
+  "brd",
+  "spec",
+  "ux-ui-guide",
+  "api-contracts",
+  "agent-governance",
+  "tasks",
+  "adrs",
+];
 
 /** Etapa 1 = AS-IS/baseline; etapa 2+ = modificación (solo MDD de cambio). */
 export function isLegacyModificationStage(
@@ -63,6 +115,8 @@ export function isLegacyModificationStage(
  * - **MEDIUM + NEW:** solo Paso 0, Spec, API, Guía UX/UI, Tasks, ADRs — sin MDD en barra (insumo: DBGA/Spec); sin Arq., Casos, H.U., Blueprint, Flujos, Infra.
  * - **MEDIUM + LEGACY:** Modificación, MDD, Spec, API, Guía UX/UI, Tasks — el MDD sigue siendo la constitución del cambio.
  * - **HIGH:** todas las pestañas.
+ * - **Motor V2 (NEW/DESIGN_FIRST):** matriz propia — oculta Arq., Flujos, Blueprint y H.U.; MDD, Casos e Infra
+ *   (compilados) solo en HIGH; Contratos y AGENTS.md en todas las complejidades. LEGACY no cambia.
  */
 export function isTabVisibleForComplexity(
   tab: WorkshopDocTab,
@@ -102,7 +156,15 @@ export function isTabVisibleForComplexity(
   // lados, igual que la pestaña Integración.
   if (tab === "handoff-spec") return true;
 
-  if (opts?.specEngineVersion === "V2" && !isLegacy(pt) && V2_HIDDEN_TABS.includes(tab)) return false;
+  if (opts?.specEngineVersion === "V2" && !isLegacy(pt)) {
+    if (V2_HIDDEN_TABS.includes(tab)) return false;
+    // Pantallas: misma regla que V1 (gate real en shouldShowUiScreensTab).
+    if (tab === "ui-screens") return true;
+    if (V2_HIGH_ONLY_TABS.includes(tab)) return c === "HIGH";
+    if (V2_ALWAYS_TABS.includes(tab)) return true;
+    // legacy / mdd-inicial no existen en proyectos V2 no LEGACY.
+    return false;
+  }
 
   // Pantallas: gate principal en shouldShowUiScreensTab (MCP, contenido o detectWebSurfaces).
   // A nivel de complejidad no se oculta; buildWorkshopDocNavItems omite visible() para ui-screens.
@@ -153,4 +215,36 @@ export function centralPanelHiddenForComplexity(
   opts?: TabVisibilityOpts,
 ): boolean {
   return !isTabVisibleForComplexity(panel as WorkshopDocTab, complexity, opts);
+}
+
+/** Pestañas de documento visibles para la combinación complejidad × tipo × motor (orden de `ALL_WORKSHOP_DOC_TABS`). */
+export function getVisibleWorkshopTabs(
+  complexity: ComplexityTier | undefined,
+  opts?: TabVisibilityOpts,
+): WorkshopDocTab[] {
+  return ALL_WORKSHOP_DOC_TABS.filter((t) => isTabVisibleForComplexity(t, complexity, opts));
+}
+
+/**
+ * Panel de reemplazo cuando el panel activo quedó oculto por complejidad, tipo o motor.
+ *
+ * Devuelve `null` si no hay que redirigir: el panel es visible, o no es una pestaña de documento
+ * conocida (paneles de plugin, actividad de agentes, etc.). Destinos: Design-First en motor V2 → `design-screens`;
+ * LEGACY sin MDD Inicial/BRD → `legacy`; LEGACY en MEDIUM → `mdd`; resto → `spec`.
+ */
+export function resolveFallbackPanel(
+  panel: string,
+  complexity: ComplexityTier | undefined,
+  opts?: TabVisibilityOpts,
+): WorkshopDocTab | null {
+  if (!(ALL_WORKSHOP_DOC_TABS as readonly string[]).includes(panel)) return null;
+  if (isTabVisibleForComplexity(panel as WorkshopDocTab, complexity, opts)) return null;
+  const pt: ProjectTypeForTabs = opts?.projectType ?? ProjectTypeEnum.enum.NEW;
+  const c = complexity ?? "HIGH";
+  // Solo motor V2: en V1 DESIGN_FIRST el comportamiento previo se conserva (se trata como NEW → `spec`).
+  if (isDesignFirst(pt) && opts?.specEngineVersion === "V2") return "design-screens";
+  // Etapas de modificación: MDD Inicial y BRD no aplican → Modificación.
+  if (isLegacy(pt) && (panel === "mdd-inicial" || panel === "brd")) return "legacy";
+  if (isLegacy(pt) && c === "MEDIUM") return "mdd";
+  return "spec";
 }

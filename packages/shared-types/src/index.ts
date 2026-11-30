@@ -108,6 +108,7 @@ export * from "./web-surfaces.util.js";
 export * from "./design-system-defaults.js";
 export * from "./project-architecture-graph.js";
 export * from "./system-spec/index.js";
+export * from "./spec-engine-migration.js";
 export * from "./design-first/index.js";
 export * from "./document-compiler.js";
 export * from "./semaphore/index.js";

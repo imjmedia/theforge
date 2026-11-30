@@ -38,6 +38,7 @@ export function WorkshopDocToolbar(props: WorkshopDocToolbarProps) {
     centralPanel,
     effectiveComplexityForTabs,
     isLegacyProject,
+    specEngineVersion,
     benchmarkPhaseTab,
     docEditToolbarToggle,
     viewModes,
@@ -135,6 +136,7 @@ export function WorkshopDocToolbar(props: WorkshopDocToolbarProps) {
       className="hidden lg:flex"
       panel={centralPanel}
       benchmarkPhaseTab={benchmarkPhaseTab}
+      specEngineVersion={isLegacyProject ? "V1" : specEngineVersion}
     />
     {docEditToolbarToggle ? (
       <div className="hidden shrink-0 items-center gap-1.5 lg:flex">

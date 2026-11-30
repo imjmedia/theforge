@@ -24,6 +24,12 @@ echo "[entrypoint] Ejecutando migrate deploy..."
 echo "[entrypoint] Sincronizando schema con db push..."
 ./node_modules/.bin/prisma db push --accept-data-loss 2>&1 || true
 
+# `db push` elimina los índices que Prisma no modela: reaplica el índice único parcial de
+# SpecEngineMigration (una migración PENDING/RUNNING por proyecto). Misma sentencia que la
+# sección 15 de scripts/safe-schema-sync.sql (idempotente).
+echo "[entrypoint] Reaplicando índice único parcial de SpecEngineMigration..."
+PGPASSWORD=theforge psql -U theforge -d theforge -h localhost -c 'CREATE UNIQUE INDEX IF NOT EXISTS "SpecEngineMigration_project_active_key" ON "SpecEngineMigration"("projectId") WHERE "status" IN ('"'"'PENDING'"'"', '"'"'RUNNING'"'"');' 2>&1 || true
+
 # Fallback directo SQL por si db push no funcionó (cache o schema desfasado)
 echo "[entrypoint] Verificando columna mcpSecret via SQL directo..."
 PGPASSWORD=theforge psql -U theforge -d theforge -h localhost -c 'ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "mcpSecret" TEXT UNIQUE;' 2>&1 || true

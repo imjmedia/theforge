@@ -17,6 +17,7 @@ export function useWorkshopDocToolbarProps(
     centralPanel,
     effectiveComplexityForTabs,
     isLegacyProject,
+    specEngineVersion,
     benchmarkPhaseTab,
     phase0IsEmpty,
     phase0EntryMode,
@@ -200,6 +201,7 @@ export function useWorkshopDocToolbarProps(
     centralPanel,
     effectiveComplexityForTabs: effectiveComplexityForTabs as WorkshopComplexityTier,
     isLegacyProject,
+    specEngineVersion,
     benchmarkPhaseTab,
     docEditToolbarToggle,
     viewModes: {
@@ -296,6 +298,7 @@ export function useWorkshopDocToolbarProps(
     centralPanel,
     effectiveComplexityForTabs,
     isLegacyProject,
+    specEngineVersion,
     benchmarkPhaseTab,
     docEditToolbarToggle,
     mddViewMode,

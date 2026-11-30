@@ -37,6 +37,7 @@ Un solo job MDD activo o en cola por proyecto (`assertCanEnqueue` → 409 si bus
 - **Mermaid:** `prepareMddForOutput` y `prepareMddMarkdownForPersist` ya no degradan bloques ` ```mermaid ` a prosa ni pierden fences. La validación contra el parser real llega con el oráculo en runtime (Fase 2); hoy la garantía la da `mermaid-corpus.spec.ts` en CI.
 
 - **Suelo anti-wipe:** `persist` devuelve un resultado explícito. Si el suelo rechaza el documento (`floor` / `too_short`), el stream emite `blocked` sin `persistedOnServer`; en el cierre de un job, `MddPersistBlockedError` se marca como `UnrecoverableError` (no se reintenta).
+- **Motor v2 (`persistedOnServer` y `v2Artifacts`):** `persistedOnServer` solo lo fija `runGuardedMddStream` con persist `ok`/`unchanged` (si el persistidor es nulo o falla, la web hace el PATCH). El `done` v2 lleva `v2Artifacts` interno (`systemSpecGraph`, `architectureGraph`, `specContent`): el persistidor lo escribe con fence/lease tras persist `ok`/`unchanged`, y el job tras su propio persist; no se escriben si el suelo anti-wipe o el lease bloquean. Topes de tokens por nodo v2 (`createMddV2NodeLlms`: clarifier 4K, arquitecto 65K, auditor 16K, temperatura 0.2) y presupuestos `LANGGRAPH_MDD_V2_{CLARIFIER,ARCHITECT,AUDITOR}_BUDGET_MS`.
 - **Auditor sin nota:** un `done` puede llegar con `auditorOutcome: "unavailable"` y sin `auditorScore`; el Workshop lo muestra como «sin nota», nunca como 0.
 
 El Workshop ya no depende de `persistMddContent` tras encolar.

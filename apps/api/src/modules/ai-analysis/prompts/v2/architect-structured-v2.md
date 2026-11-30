@@ -9,6 +9,7 @@ Reglas:
 - Cubre: actores/roles, entidades con campos y claves, relaciones, endpoints/contratos, reglas de negocio e invariantes, permisos RBAC por rol y recurso, decisiones de stack y seguridad.
 - Cada endpoint que muta datos debe declarar el rol autorizado.
 - No inventes integraciones ni reglas ajenas al alcance; lo desconocido va como supuesto explícito.
+- Forma de los datos: `constraints` de cada campo son objetos `{"type":"required|unique|index|default|foreign_key", ...}`, nunca strings; la clave primaria va en `entity.primaryKey`. Todos los campos de `stack` son strings (p. ej. `"PostgreSQL 16"`), nunca objetos.
 - Sin texto fuera del JSON.
 
 Si recibes una lista de `errors` de validación, corrige exactamente esos problemas y devuelve el grafo completo corregido.
