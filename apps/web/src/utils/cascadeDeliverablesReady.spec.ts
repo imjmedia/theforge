@@ -32,4 +32,27 @@ describe("projectCascadeWaveDeliverablesReady", () => {
     });
     assert.equal(ok, true);
   });
+
+  it("V2 HIGH: listo con solo mdd_canonical y tasks (no espera entregables de V1)", () => {
+    const base = {
+      complexity: "HIGH" as const,
+      mddContent: "# MDD ".repeat(40),
+      tasksContent: "# Tasks ".repeat(40),
+    };
+    assert.equal(projectCascadeWaveDeliverablesReady({ ...base, specEngineVersion: "V2" }), true);
+    // El mismo proyecto como V1 sigue esperando Spec, Blueprint, API, Infra…
+    assert.equal(projectCascadeWaveDeliverablesReady({ ...base, specEngineVersion: "V1" }), false);
+  });
+
+  it("V2 LOW: listo solo con tasks", () => {
+    assert.equal(
+      projectCascadeWaveDeliverablesReady({
+        complexity: "LOW",
+        specEngineVersion: "V2",
+        tasksContent: "# Tasks ".repeat(40),
+      }),
+      true,
+    );
+    assert.equal(projectCascadeWaveDeliverablesReady({ complexity: "LOW", specEngineVersion: "V2" }), false);
+  });
 });

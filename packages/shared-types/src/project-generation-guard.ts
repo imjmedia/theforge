@@ -1,4 +1,4 @@
-import type { ComplexityLevel } from "./project.js";
+import type { ComplexityLevel, SpecEngineVersion } from "./project.js";
 import type { MddJobProgressStep } from "./mdd-job-progress.js";
 import type { MddUpstreamSyncAnalysis } from "./mdd-upstream-sync.js";
 import type { SddGraphSyncStatus } from "./sdd-graph-sync.js";
@@ -7,6 +7,7 @@ import {
   DELIVERABLE_PROJECT_CONTENT_FIELD,
   DELIVERABLE_UI_SCREENS_SYNC_STEP,
   DELIVERABLE_WAVES_BY_COMPLEXITY,
+  DELIVERABLE_WAVES_V2_BY_COMPLEXITY,
   type DeliverableKind,
   type DeliverableWaveStep,
 } from "./deliverables-matrix.js";
@@ -257,8 +258,15 @@ function isDeliverableKind(step: DeliverableWaveStep): step is DeliverableKind {
 export function deliverableKindsRequiredBefore(
   target: DeliverableKind,
   complexity: ComplexityLevel,
+  specEngineVersion?: SpecEngineVersion,
 ): DeliverableKind[] {
-  const waves = DELIVERABLE_WAVES_BY_COMPLEXITY[complexity];
+  const isV2 = specEngineVersion === "V2";
+  const waves = isV2
+    ? DELIVERABLE_WAVES_V2_BY_COMPLEXITY[complexity]
+    : DELIVERABLE_WAVES_BY_COMPLEXITY[complexity];
+  // En V2 solo `tasks` (y `mdd_canonical` en HIGH) son entregables de oleada; los demás se compilan o
+  // se piden bajo demanda, así que un destino fuera de las oleadas V2 no tiene prerrequisitos de V1.
+  if (isV2 && !waves.some((w) => w.includes(target))) return [];
   const required: DeliverableKind[] = [];
   for (const wave of waves) {
     const waveKinds = wave.filter(isDeliverableKind);
@@ -326,8 +334,10 @@ export function evaluateGenerationGate(params: {
   mddStreamActive: boolean;
   activeJobs: GenerationJobSnapshot[];
   requestedType: GenerationJobType;
+  /** Motor de spec del proyecto; V2 usa oleadas reducidas (por defecto V1). */
+  specEngineVersion?: SpecEngineVersion;
 }): GenerationGateEntry {
-  const { complexity, contentReady, mddStreamActive, activeJobs, requestedType } = params;
+  const { complexity, contentReady, mddStreamActive, activeJobs, requestedType, specEngineVersion } = params;
 
   // Migración/rollback de motor: exclusivos en ambos sentidos (antes que cualquier otra regla).
   const activeExclusive = activeJobs.find((j) => isExclusiveGenerationJob(j.type));
@@ -405,7 +415,7 @@ export function evaluateGenerationGate(params: {
     return { allowed: true };
   }
 
-  const required = deliverableKindsRequiredBefore(targetKind, complexity);
+  const required = deliverableKindsRequiredBefore(targetKind, complexity, specEngineVersion);
   const jobBlock = upstreamJobBlocks(required, activeJobs);
   if (jobBlock) return jobBlock;
 
@@ -428,6 +438,7 @@ export function buildGenerationGates(params: {
   contentReady: Record<DeliverableKind, boolean>;
   mddStreamActive: boolean;
   activeJobs: GenerationJobSnapshot[];
+  specEngineVersion?: SpecEngineVersion;
 }): Partial<Record<GenerationJobType, GenerationGateEntry>> {
   const types: GenerationJobType[] = [
     "cascade",

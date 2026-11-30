@@ -4,6 +4,10 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Fixed — «Generar todos los documentos» en proyectos V2
+
+- La cascada de entregables, el cálculo de «cascada lista» de la web y la puerta de prerrequisitos por documento ignoraban `specEngineVersion` y usaban las oleadas de V1: un proyecto V2 generaba Blueprint, Arquitectura, Flujos, API e Infra en prosa (ocultos o sustituidos por los compilados), gastando tokens, y la web esperaba entregables que V2 nunca produce. Ahora V2 solo genera `tasks` (y `mdd_canonical` en HIGH); generar «Tasks» en V2 ya no exige los entregables de V1. V1 queda igual.
+
 ### Fixed — Diálogo «Migrar a motor V2»
 
 - El botón quedaba deshabilitado sin explicación: exigía teclear el nombre exacto del proyecto también en «Clonar como V2» y no decía qué escribir. Ahora «Clonar como V2» (no toca el original) no pide confirmación por nombre; «Migrar en sitio» indica el nombre exacto y avisa cuando no coincide.
