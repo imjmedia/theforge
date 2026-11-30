@@ -21,6 +21,7 @@ import { useMigrationPreview, useSpecEngineMigrationRun } from "@/hooks/useSpecE
 import {
   MIGRATION_MODE_TEXT,
   canSubmitMigration,
+  isProjectNameConfirmed,
   clampProgress,
   describeMigrationPhase,
   describeMigrationStatus,
@@ -130,7 +131,7 @@ export function MigrateEngineDialog({
 
   const summary = preview ? summarizeMigrationPreview(preview) : null;
   const busy = state.stage === "starting" || state.stage === "running" || state.stage === "rollingBack";
-  const canSubmit = canSubmitMigration({ preview, typedName, projectName, busy });
+  const canSubmit = canSubmitMigration({ preview, typedName, projectName, busy, mode });
   const status = state.status;
   const succeeded = state.stage === "finished" && status?.status === "SUCCEEDED";
   const canRollback = succeeded && status?.canRollback === true && state.mode !== "clone";
@@ -229,18 +230,29 @@ export function MigrateEngineDialog({
                         })}
                       </div>
                     </fieldset>
-                    <div className="space-y-1.5">
-                      <label htmlFor="migrate-engine-confirm" className="text-sm font-medium text-[var(--foreground)]">
-                        Escribe el nombre del proyecto para confirmar
-                      </label>
-                      <Input
-                        id="migrate-engine-confirm"
-                        value={typedName}
-                        onChange={(e) => setTypedName(e.target.value)}
-                        placeholder={projectName}
-                        autoComplete="off"
-                      />
-                    </div>
+                    {mode === "in-place" ? (
+                      <div className="space-y-1.5">
+                        <label htmlFor="migrate-engine-confirm" className="text-sm font-medium text-[var(--foreground)]">
+                          Para confirmar, escribe exactamente «{projectName}»
+                        </label>
+                        <Input
+                          id="migrate-engine-confirm"
+                          value={typedName}
+                          onChange={(e) => setTypedName(e.target.value)}
+                          placeholder={projectName}
+                          autoComplete="off"
+                        />
+                        {typedName.trim().length > 0 && !isProjectNameConfirmed(typedName, projectName) ? (
+                          <p className="text-xs text-[var(--muted-foreground)]">
+                            El nombre no coincide con «{projectName}» (se distinguen mayúsculas).
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-[var(--muted-foreground)]">
+                        «Clonar como V2» no modifica este proyecto, así que no pide confirmación por nombre.
+                      </p>
+                    )}
                   </>
                 ) : null}
               </>
