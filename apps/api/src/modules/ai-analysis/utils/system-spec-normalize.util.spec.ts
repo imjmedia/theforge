@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { systemSpecGraphSchema } from "@theforge/shared-types";
 import {
+  normalizeInfraImage,
   normalizeSystemSpecDraft,
   splitConstraintList,
   stackValueToString,
@@ -170,5 +171,26 @@ describe("normalizeSystemSpecDraft — constraints en string (R13)", () => {
     assert.equal(seen[0]!.entity, "A");
     assert.equal(seen[0]!.field, "x");
     assert.match(seen[0]!.raw, /WEIRD/);
+  });
+});
+
+describe("normalizeInfraImage / infra.services[].image", () => {
+  it("repara las formas habituales del LLM y deja intactas las válidas", () => {
+    assert.equal(normalizeInfraImage("postgres 16"), "postgres:16");
+    assert.equal(normalizeInfraImage("postgres:16 (alpine)"), "postgres:16");
+    assert.equal(normalizeInfraImage("`redis:7`"), "redis:7");
+    assert.equal(normalizeInfraImage("ghcr.io/acme/api:1.2.3"), "ghcr.io/acme/api:1.2.3");
+    assert.equal(normalizeInfraImage("   "), undefined);
+  });
+
+  it("normalizeSystemSpecDraft corrige la imagen en el grafo y lo registra", () => {
+    const seen: NormalizeDiscard[] = [];
+    const out = normalizeSystemSpecDraft(
+      { infra: { services: [{ name: "db", image: "postgres 16" }, { name: "cache", image: "redis:7" }] } },
+      { onDiscard: (d) => seen.push(d) },
+    ) as { infra: { services: { image: string }[] } };
+    assert.deepEqual(out.infra.services.map((x) => x.image), ["postgres:16", "redis:7"]);
+    assert.equal(seen.length, 1);
+    assert.match(seen[0]!.reason, /postgres:16/);
   });
 });

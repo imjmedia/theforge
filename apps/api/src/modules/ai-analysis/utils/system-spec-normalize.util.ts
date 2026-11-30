@@ -11,6 +11,8 @@
  * `{type:"unique"}` + `field.required=true` + `entity.primaryKey` (si faltaba).
  */
 
+import { INFRA_IMAGE_REGEX } from "@theforge/shared-types";
+
 /** Claves de `stack` cuyo valor debe ser string. */
 const STACK_STRING_KEYS = ["runtime", "backendFramework", "frontendFramework", "database", "orm", "cache", "queue"] as const;
 /** Claves de un objeto que suelen contener el nombre de la tecnología, en orden de preferencia. */
@@ -118,6 +120,24 @@ export interface NormalizeDiscard {
   /** Texto u objeto original descartado (serializado). */
   raw: string;
   reason: string;
+}
+
+/**
+ * `infra.services[].image` debe ser una referencia de imagen sin espacios (`INFRA_IMAGE_REGEX`). El LLM suele
+ * escribir `postgres 16`, `postgres:16 (alpine)` o `` `redis:7` ``: se repara de forma determinista en lugar de
+ * gastar una reparación LLM que regenera el grafo completo. Devuelve `undefined` si no hay arreglo seguro.
+ */
+export function normalizeInfraImage(raw: string): string | undefined {
+  const cleaned = raw.trim().replace(/^[`'"]+|[`'",;.]+$/g, "").trim();
+  if (!cleaned) return undefined;
+  const [first, second] = cleaned.split(/\s+/);
+  if (!first) return undefined;
+  const head = first.replace(/^[`'"]+|[`'",;]+$/g, "");
+  let candidate = head;
+  if (second && !head.includes(":") && /^v?\d[\w.-]*$/.test(second.replace(/[`'",;)]+$/g, ""))) {
+    candidate = `${head}:${second.replace(/[`'",;)]+$/g, "")}`;
+  }
+  return INFRA_IMAGE_REGEX.test(candidate) ? candidate : undefined;
 }
 
 /** Opciones de `normalizeSystemSpecDraft`. */
@@ -269,6 +289,20 @@ export function normalizeSystemSpecDraft(raw: unknown, options: NormalizeSystemS
       if (str === undefined) delete stack[key];
       else stack[key] = str;
     }
+  }
+
+  if (isRecord(draft.infra) && Array.isArray(draft.infra.services)) {
+    draft.infra.services.forEach((svc, i) => {
+      if (!isRecord(svc) || typeof svc.image !== "string" || INFRA_IMAGE_REGEX.test(svc.image)) return;
+      const fixed = normalizeInfraImage(svc.image);
+      options.onDiscard?.({
+        entity: `infra.services[${i}]`,
+        field: "image",
+        raw: svc.image,
+        reason: fixed ? `imagen normalizada a «${fixed}»` : "imagen inválida sin arreglo seguro",
+      });
+      if (fixed) svc.image = fixed;
+    });
   }
 
   if (Array.isArray(draft.entities)) for (const entity of draft.entities) normalizeEntity(entity, options.onDiscard);
