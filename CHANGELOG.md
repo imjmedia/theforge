@@ -4,6 +4,13 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Fixed — El formateo de persistencia corrompía el SQL de §3 (columnas perdidas y restos de comentarios)
+
+- `repairCollapsedSqlInsideFences` (shared-types) colapsaba el cuerpo de **todo** bloque ```sql a una línea y lo re-expandía, porque `lineLooksCollapsedSql` es verdadero para cualquier texto de más de 100 caracteres. Al perder los saltos de línea, la heurística que quita comentarios `--` se comía columnas (p. ej. `dek_envuelta BYTEA,` desaparecía y un `CHECK` posterior la referenciaba) y dejaba restos de comentarios con `;` pegados al DDL (`nunca texto libre id_correlacion …`, `MB CONSTRAINT …`). Ahora un bloque multilínea con líneas cortas se conserva tal cual (`isWellFormedMultilineSql`); solo se repara SQL realmente colapsado.
+- Afectaba a «Regenerar sección 3» (que en V2 corre la ruta del Arquitecto LLM de V1) y a cualquier MDD con comentarios SQL.
+- Specs: `repair-collapsed-sql.spec.ts` (shared-types) y `mdd-sql-comments-persist.spec.ts` (api, a través de `prepareMddMarkdownForPersist` y `applyPreDeliveryGateFixes`).
+- Aparte (no incluido): «Regenerar sección 3» en V2 no tiene rama propia y no actualiza el `SystemSpecGraph`.
+
 ### Fixed — Semáforo/Auditoría SDD en V2 comparaba el MDD contra restos de V1
 
 - En proyectos V2 el semáforo quedaba en «Advertencia» y la Auditoría SDD mostraba decenas de brechas (`[Blueprint] Entidad… no está reflejada en el Blueprint`, `API: N sin documentar · M extra`, «Conformidad MDD↔derivados incompleta») al comparar el MDD compilado contra Blueprint/API/Flujos/Infra de prosa de V1 persistidos de antes, que V2 ya no genera. Ahora `ProjectDeliverableSource` lleva `specEngineVersion` y, en V2, `collectConformanceGaps` solo conserva el cierre humano del BRD, `buildConformanceSummary` es conforme, `collectFullCrossArtifactGaps` no espera «derivados pendientes» y la auditoría unificada (`ProjectConformanceService`) trata la conformidad de V1 como cumplida. V1 no cambia.

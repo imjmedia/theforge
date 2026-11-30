@@ -7,6 +7,7 @@ import {
   expandCollapsedSqlText,
   extractCreateStatements,
   extractCreateIndexStatements,
+  repairCollapsedSqlInsideFences,
   repairCollapsedSqlParagraphs,
   repairFragmentedSqlFences,
   splitEsquemaSqlHeadingFromPayload,
@@ -200,5 +201,41 @@ describe("SQL colapsado: corte genérico por comentario `--` y CREATE (sin liter
     const out = repairCollapsedSqlParagraphs(`Esquema SQL de pedidos\n\n${GENERIC}\n`);
     assert.match(out, /```sql\n-- Pedidos del cliente\nCREATE TABLE pedidos \(/);
     assert.match(out, /CREATE TABLE lineas \(/);
+  });
+});
+
+describe("SQL multilínea bien formado con comentarios `--`", () => {
+  const sql = [
+    "CREATE TABLE documentos (",
+    "  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),",
+    "  tamano_bytes BIGINT NOT NULL, -- máximo 100 MB",
+    "  dek_envuelta BYTEA,",
+    "  estado VARCHAR(16) NOT NULL DEFAULT 'subido'",
+    ");",
+    "",
+    "CREATE TABLE registro_uso (",
+    "  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,",
+    "  motivo_codigo VARCHAR(64), -- código de catálogo; nunca texto libre",
+    "  id_correlacion VARCHAR(64) NOT NULL,",
+    "  actor_tipo VARCHAR(16) NOT NULL -- usuario, administrador o sistema",
+    ");",
+  ].join("\n");
+  const md = `## 3. Modelo de Datos\n\n\`\`\`sql\n${sql}\n\`\`\`\n`;
+
+  it("repairCollapsedSqlInsideFences no toca un bloque ya formateado", () => {
+    assert.equal(repairCollapsedSqlInsideFences(md), md);
+  });
+
+  it("formatDocumentMarkdown conserva columnas y comentarios", () => {
+    const out = formatDocumentMarkdown(md);
+    assert.match(out, /dek_envuelta BYTEA,/);
+    assert.match(out, /-- código de catálogo; nunca texto libre/);
+    assert.doesNotMatch(out, /nunca texto libre[ \t]+id_correlacion/);
+  });
+
+  it("sigue expandiendo SQL realmente colapsado", () => {
+    const collapsed = "```sql\nCREATE TABLE a ( id UUID PRIMARY KEY, nombre VARCHAR(10) NOT NULL ); " + "CREATE TABLE b ( id UUID PRIMARY KEY, a_id UUID REFERENCES a (id) ); ".repeat(2) + "\n```\n";
+    const out = repairCollapsedSqlInsideFences(collapsed);
+    assert.match(out, /CREATE TABLE a \(\n/);
   });
 });
