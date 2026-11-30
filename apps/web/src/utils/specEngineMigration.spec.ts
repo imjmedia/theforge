@@ -102,6 +102,11 @@ describe("specEngineMigration / elegibilidad y botón", () => {
     assert.equal(canSubmitMigration({ ...base, typedName: "otro" }), false);
     assert.equal(canSubmitMigration({ ...base, preview: { eligible: false } }), false);
     assert.equal(canSubmitMigration({ ...base, preview: null }), false);
+    // Clonar no toca el original: no exige el nombre, pero sí preview elegible y no ocupado.
+    assert.equal(canSubmitMigration({ ...base, typedName: "", mode: "clone" }), true);
+    assert.equal(canSubmitMigration({ ...base, typedName: "", mode: "in-place" }), false);
+    assert.equal(canSubmitMigration({ ...base, mode: "clone", busy: true }), false);
+    assert.equal(canSubmitMigration({ ...base, mode: "clone", preview: { eligible: false } }), false);
   });
 });
 

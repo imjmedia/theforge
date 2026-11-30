@@ -4,6 +4,10 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Fixed — Diálogo «Migrar a motor V2»
+
+- El botón quedaba deshabilitado sin explicación: exigía teclear el nombre exacto del proyecto también en «Clonar como V2» y no decía qué escribir. Ahora «Clonar como V2» (no toca el original) no pide confirmación por nombre; «Migrar en sitio» indica el nombre exacto y avisa cuando no coincide.
+
 ### Added — Migración de motor V1 → V2 («lift asistido»)
 
 - **Contratos zod (`packages/shared-types/src/spec-engine-migration.ts`):** `specEngineMigrationPreviewSchema`, `startSpecEngineMigrationBodySchema` (`confirm: true`, `mode: in-place | clone`), `rollbackSpecEngineMigrationBodySchema` y `specEngineMigrationStatusSchema`.

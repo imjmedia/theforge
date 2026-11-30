@@ -90,14 +90,19 @@ export function isProjectNameConfirmed(typed: string, projectName: string): bool
   return expected.length > 0 && typed.trim() === expected;
 }
 
-/** Condición del botón «Migrar»: preview elegible, nombre confirmado y nada en curso. */
+/**
+ * Condición del botón «Migrar»: preview elegible y nada en curso. Solo la migración en sitio
+ * (que modifica el proyecto) exige escribir su nombre; «Clonar como V2» no toca el original.
+ */
 export function canSubmitMigration(input: {
   preview: Pick<SpecEngineMigrationPreview, "eligible"> | null;
   typedName: string;
   projectName: string;
   busy: boolean;
+  mode?: SpecEngineMigrationMode;
 }): boolean {
   if (input.busy || !input.preview?.eligible) return false;
+  if (input.mode === "clone") return true;
   return isProjectNameConfirmed(input.typedName, input.projectName);
 }
 
