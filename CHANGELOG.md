@@ -4,6 +4,13 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Fixed — «Regenerar sección N» en proyectos V2 ya no usa el arquitecto LLM de V1
+
+- `runMddRegenerateSectionStream` no tenía rama V2: en un proyecto V2 regenerar §1–§7 ejecutaba los agentes LLM de V1, cuyo texto no actualiza el `SystemSpecGraph` (SSOT) y dejaba MDD y derivados (OpenAPI, schema, SPEC) desalineados. Ahora, en V2, la sección se **recompila desde el grafo persistido de la etapa** (`regenerateMddSectionFromGraph`) y se reemplaza solo esa sección, conservando el resto del MDD actual (ediciones manuales incluidas). No consume tokens y repara de paso un §N corrupto o contaminado. Sin grafo guardado, devuelve un mensaje que remite a «Regenerar MDD».
+- Se mantiene la ruta anterior para el sync aguas arriba (`upstreamContext`: cambios de DBGA/BRD), porque recompilar desde un grafo sin cambios los ignoraría en silencio.
+- Comportamiento a tener en cuenta: en V2 «Regenerar §N» ya no re-pregunta al LLM; para cambiar el **contenido** del modelo hay que regenerar el MDD completo (nuevo grafo) o editar el grafo.
+- Spec nuevo `mdd-v2-section-regen.util.spec.ts` (§1–§7, §3 corrupta con edición manual en otra sección). No se probó el stream completo contra BD/UI.
+
 ### Fixed — El formateo de persistencia corrompía el SQL de §3 (columnas perdidas y restos de comentarios)
 
 - `repairCollapsedSqlInsideFences` (shared-types) colapsaba el cuerpo de **todo** bloque ```sql a una línea y lo re-expandía, porque `lineLooksCollapsedSql` es verdadero para cualquier texto de más de 100 caracteres. Al perder los saltos de línea, la heurística que quita comentarios `--` se comía columnas (p. ej. `dek_envuelta BYTEA,` desaparecía y un `CHECK` posterior la referenciaba) y dejaba restos de comentarios con `;` pegados al DDL (`nunca texto libre id_correlacion …`, `MB CONSTRAINT …`). Ahora un bloque multilínea con líneas cortas se conserva tal cual (`isWellFormedMultilineSql`); solo se repara SQL realmente colapsado.

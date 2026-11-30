@@ -67,11 +67,12 @@ import { evaluateMddDraftPersistFloor } from "./utils/mdd-draft-persist-floor.ut
 import { resolveDesignFirstPinnedMddState } from "./utils/design-first-mdd-job.util.js";
 import { logMddPersistFenceDiag } from "./utils/mdd-persist-fence-diag.util.js";
 import { MddWriteFencedError, pickPrimaryStage, ProjectsService } from "../projects/index.js";
+import { regenerateMddSectionFromGraph } from "./utils/mdd-v2-section-regen.util.js";
 import { assertProjectNotMigrating } from "../projects/spec-engine-migration.guard.js";
 import { TheForgeService } from "../theforge/theforge.service.js";
 import { AgentSupervisorService } from "../agent-supervisor/agent-supervisor.service.js";
 import { EpisodicMemoryKind, type ComplexityLevel } from "@theforge/database";
-import { contentIncludesVisionBlock, peelDocumentBodyForPersist, type AuditorOutcome, type ChatImagePart, type MddDeliveryGateResult, expandMddSectionsForSync, MDD_SECTION_TITLES } from "@theforge/shared-types";
+import { systemSpecGraphSchema, contentIncludesVisionBlock, peelDocumentBodyForPersist, type AuditorOutcome, type ChatImagePart, type MddDeliveryGateResult, expandMddSectionsForSync, MDD_SECTION_TITLES } from "@theforge/shared-types";
 import { formatVisionContextBlock, mergeUserTextWithVisionBlock } from "../ai/utils/vision-context.util.js";
 import { markdownToMddStructured } from "./utils/mdd-markdown-to-structured.js";
 import { HumanMessage } from "@langchain/core/messages";
@@ -2717,6 +2718,49 @@ export class AiAnalysisService {
       : null;
 
     const regenEstOpts = { projectId: pid, stageId: regenEstimationStage ?? null, complexity: regenCx };
+
+    // V2: el MDD se compila del SystemSpecGraph (SSOT). Regenerar §N recompila esa sección desde el grafo persistido,
+    // sin el arquitecto LLM de V1 (que reescribiría prosa ajena al grafo y lo dejaría desalineado de los derivados).
+    const regenProject = await tracer.step("fetch-engine", async () =>
+      this.prisma.project.findUnique({
+        where: { id: pid },
+        select: { specEngineVersion: true, stages: { orderBy: { ordinal: "asc" }, select: { id: true, ordinal: true, systemSpecGraph: true } } },
+      }),
+    );
+    // `upstreamContext` (sync con DBGA/BRD) conserva su ruta: recompilar desde un grafo sin cambios ignoraría en silencio el cambio aguas arriba.
+    if (regenProject?.specEngineVersion === "V2" && !upstreamContext) {
+      const graphStage =
+        regenProject.stages.find((s) => s.id === regenEstimationStage) ?? pickPrimaryStage(regenProject.stages as never[]);
+      const parsedGraph = systemSpecGraphSchema.safeParse((graphStage as { systemSpecGraph?: unknown } | undefined)?.systemSpecGraph);
+      if (!parsedGraph.success) {
+        tracer.summary(false, { reason: "v2-sin-grafo" });
+        yield {
+          type: "error",
+          message:
+            "Este proyecto usa el motor V2 y su MDD se compila desde el grafo de especificación, que aún no está guardado. " +
+            "Usa «Regenerar MDD» para generarlo.",
+        };
+        return;
+      }
+      const regenerated = regenerateMddSectionFromGraph(mddContent, parsedGraph.data, section);
+      if (!regenerated.ok) {
+        tracer.summary(false, { reason: "v2-seccion-vacia" });
+        yield { type: "error", message: regenerated.error };
+        return;
+      }
+      const v2Metrics = await tracer.step("metrics", async () => this.estimationService.evaluateForStream(regenerated.markdown, regenEstOpts));
+      const v2Gate = mddStreamDeliveryGateFields(regenGateRef.current, v2Metrics.status);
+      tracer.summary(true, { mddLen: regenerated.markdown.length, precision: v2Metrics.precision, engine: "v2-compiled" });
+      yield {
+        type: "done",
+        markdown: regenerated.markdown,
+        precision: v2Metrics.precision,
+        status: v2Gate.status,
+        deliveryGate: v2Gate.deliveryGate,
+        precisionBreakdown: this.estimationService.getPrecisionBreakdown(regenerated.markdown, regenEstOpts),
+      };
+      return;
+    }
 
     let llm: Awaited<ReturnType<typeof createDbgaLLM>>;
     try {
