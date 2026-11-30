@@ -173,6 +173,8 @@ export async function runTasksPreflightStrict(params: {
   legacyBaselineStage?: boolean;
   /** Cascada/Workshop: relaja gate MDD delivery y umbral bajo de DocAccuracy. */
   acknowledgeGaps?: boolean;
+  /** Motor de spec: en V2 no existe Blueprint (el contrato sale del SystemSpecGraph), así que no se exige. */
+  specEngineVersion?: "V1" | "V2";
 }): Promise<TasksPreflightResult> {
   const base = runTasksPreflight(params);
   const blockers = [...base.blockers];
@@ -207,7 +209,7 @@ export async function runTasksPreflightStrict(params: {
     if (spec.length < 80) {
       blockers.push("Spec vacío: genera Spec antes de Tasks.");
     }
-    if (blueprint.length < 80) {
+    if (blueprint.length < 80 && params.specEngineVersion !== "V2") {
       blockers.push("Blueprint vacío: genera Blueprint antes de Tasks.");
     }
   }

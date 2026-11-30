@@ -140,6 +140,8 @@ import { isMddUserCancellationError } from "./mdd/mdd-job-error.util.js";
 import { MddUpstreamSyncService } from "./mdd/mdd-upstream-sync.service.js";
 import {
   listProjectAdrsFromGovernance,
+  listProjectAdrsFromSystemSpec,
+  mergeProjectAdrs,
   persistProjectAdrsToGovernance,
 } from "../engine/mdd-coherence/project-adrs-from-governance.util.js";
 
@@ -3228,14 +3230,24 @@ export class AiAnalysisService {
   }
 
   /**
-   * Obtiene las decisiones arquitectónicas (ADRs) del proyecto desde agentGovernanceContent.
+   * Obtiene las decisiones arquitectónicas (ADRs) del proyecto desde agentGovernanceContent y, en
+   * proyectos V2, también desde `SystemSpecGraph.adrs` de la etapa primaria (V2 no escribe gobernanza).
    */
   async getProjectDecisions(projectId: string) {
     const project = await this.prisma.project.findUnique({
       where: { id: projectId },
-      select: { agentGovernanceContent: true },
+      select: {
+        agentGovernanceContent: true,
+        specEngineVersion: true,
+        stages: {
+          select: { ordinal: true, workflowStatus: true, tasksJson: true, legacyChangeState: true, systemSpecGraph: true },
+        },
+      },
     });
-    return listProjectAdrsFromGovernance(project?.agentGovernanceContent);
+    const fromGovernance = listProjectAdrsFromGovernance(project?.agentGovernanceContent);
+    if (project?.specEngineVersion !== "V2") return fromGovernance;
+    const stage = pickPrimaryStage(project.stages ?? []);
+    return mergeProjectAdrs(fromGovernance, listProjectAdrsFromSystemSpec(stage?.systemSpecGraph));
   }
 
   /** Preselección de patrones SSOT a partir de DBGA (Fase 0), resumen benchmark y BRD. */
