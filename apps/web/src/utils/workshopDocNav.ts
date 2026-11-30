@@ -198,7 +198,18 @@ export interface WorkshopDocNavItem {
   content: unknown;
   /** Required before other deliverables can be generated (Paso 0 → BRD → MDD). */
   required?: boolean;
+  /**
+   * Documento opcional: en V2 es una vista comercial bajo demanda que la cascada no genera
+   * (se pide por separado y no bloquea el resto del flujo).
+   */
+  optional?: boolean;
 }
+
+/**
+ * Pestañas que en motor V2 son vistas comerciales bajo demanda (`V2_COMMERCIAL_HUMAN_VIEWS`),
+ * salvo `brd`, que sigue siendo entrada obligatoria del pipeline.
+ */
+export const V2_OPTIONAL_DOC_IDS: readonly string[] = ["use-cases", "ux-ui-guide", "aem"];
 
 export interface WorkshopDocNavBuildContext {
   isLegacyProject: boolean;
@@ -481,6 +492,13 @@ export function buildWorkshopDocNavItems(ctx: WorkshopDocNavBuildContext): Works
       Icon: FileText,
       content: ctx.aemContent,
     });
+  }
+
+  // En V2 las vistas comerciales no son parte del flujo: se marcan como opcionales.
+  if (ctx.specEngineVersion === "V2" && !ctx.isLegacyProject) {
+    return items.map((item) =>
+      V2_OPTIONAL_DOC_IDS.includes(item.id) && !item.required ? { ...item, optional: true } : item,
+    );
   }
 
   return items;
