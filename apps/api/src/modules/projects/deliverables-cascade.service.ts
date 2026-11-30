@@ -328,6 +328,9 @@ export class DeliverablesCascadeService {
     const c = project.complexity ?? ComplexityLevel.HIGH;
     const mddForWaves = buildConstitutionMarkdown(project);
     const waveOpts = {
+      // V2 solo genera su núcleo ejecutable (`tasks`, y `mdd_canonical` en HIGH); sin esto la cascada
+      // generaría las oleadas completas de V1 (Blueprint, Arquitectura, Flujos, API, Infra…).
+      specEngineVersion: project.specEngineVersion,
       approach: project.approach,
       projectType: project.projectType,
       mddMarkdown: mddForWaves,

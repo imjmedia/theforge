@@ -27,6 +27,24 @@ describe("deliverableKindsRequiredBefore", () => {
     assert.ok(required.includes("blueprint"));
     assert.ok(!required.includes("tasks"));
   });
+
+  it("V2: tasks solo exige mdd_canonical en HIGH y nada en LOW/MEDIUM", () => {
+    assert.deepEqual(deliverableKindsRequiredBefore("tasks", "HIGH", "V2"), ["mdd_canonical"]);
+    assert.deepEqual(deliverableKindsRequiredBefore("tasks", "MEDIUM", "V2"), []);
+    assert.deepEqual(deliverableKindsRequiredBefore("tasks", "LOW", "V2"), []);
+  });
+
+  it("V2: un destino fuera de las oleadas V2 no hereda prerrequisitos de V1", () => {
+    assert.deepEqual(deliverableKindsRequiredBefore("blueprint", "HIGH", "V2"), []);
+    assert.deepEqual(deliverableKindsRequiredBefore("spec", "HIGH", "V2"), []);
+  });
+
+  it("V1 explícito se comporta igual que sin motor", () => {
+    assert.deepEqual(
+      deliverableKindsRequiredBefore("tasks", "HIGH", "V1"),
+      deliverableKindsRequiredBefore("tasks", "HIGH"),
+    );
+  });
 });
 
 describe("evaluateGenerationGate", () => {
@@ -43,6 +61,28 @@ describe("evaluateGenerationGate", () => {
     tasksContent: READY,
     infraContent: READY,
     agentGovernanceContent: READY,
+  });
+
+  it("V2: permite generar tasks con solo el MDD listo; V1 lo bloquea por upstream faltante", () => {
+    const onlyMdd = buildDeliverableReadiness({ mddContent: READY });
+    const v2 = evaluateGenerationGate({
+      complexity: "HIGH",
+      contentReady: onlyMdd,
+      mddStreamActive: false,
+      activeJobs: [],
+      requestedType: "tasks",
+      specEngineVersion: "V2",
+    });
+    assert.equal(v2.allowed, true);
+    const v1 = evaluateGenerationGate({
+      complexity: "HIGH",
+      contentReady: onlyMdd,
+      mddStreamActive: false,
+      activeJobs: [],
+      requestedType: "tasks",
+    });
+    assert.equal(v1.allowed, false);
+    assert.equal(v1.blockReason, "missing_upstream");
   });
 
   it("blocks spec when mdd job is queued", () => {

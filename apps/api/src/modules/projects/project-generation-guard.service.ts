@@ -1,5 +1,5 @@
 import { ConflictException, Inject, Injectable, forwardRef } from "@nestjs/common";
-import type { ComplexityLevel } from "@theforge/shared-types";
+import type { ComplexityLevel, SpecEngineVersion } from "@theforge/shared-types";
 import {
   buildDeliverableReadiness,
   buildGenerationGates,
@@ -105,6 +105,7 @@ export class ProjectGenerationGuardService {
       mddStreamActive: status.mddStreamActive,
       activeJobs: [...status.queuedJobs, ...(status.activeJob ? [status.activeJob] : [])],
       requestedType: type,
+      specEngineVersion: status.specEngineVersion,
     });
     if (!gate.allowed) {
       throw new ConflictException(gate.reason ?? "Generación bloqueada por dependencias u otro job en curso.");
@@ -115,10 +116,14 @@ export class ProjectGenerationGuardService {
     ProjectGenerationStatus & {
       complexity: ComplexityLevel;
       contentReady: ReturnType<typeof buildDeliverableReadiness>;
+      specEngineVersion: SpecEngineVersion;
     }
   > {
     const project = await this.projects.findOne(projectId);
     const complexity = ((project as { complexity?: ComplexityLevel }).complexity ?? "HIGH") as ComplexityLevel;
+    const specEngineVersion = (
+      (project as { specEngineVersion?: SpecEngineVersion }).specEngineVersion === "V2" ? "V2" : "V1"
+    ) as SpecEngineVersion;
     const contentReady = buildDeliverableReadiness(project as Record<string, unknown>);
     const light = await this.buildLightStatus(projectId);
     const activeJobsForGates = [...light.queueJobs, ...light.bgSnapshots].filter(
@@ -130,6 +135,7 @@ export class ProjectGenerationGuardService {
       contentReady,
       mddStreamActive: light.mddStreamActive,
       activeJobs: activeJobsForGates,
+      specEngineVersion,
     });
 
     let mddUpstreamSync = null;
@@ -189,6 +195,7 @@ export class ProjectGenerationGuardService {
       gates,
       complexity,
       contentReady,
+      specEngineVersion,
       mddUpstreamSync,
       sddGraph,
     };
