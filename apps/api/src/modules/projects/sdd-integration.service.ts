@@ -19,14 +19,17 @@ import {
   parseTasksMarkdown,
   isGreenfield,
   readStageDeliverableSnapshot,
+  resolveHandoffProfile,
   getLegacyChangeState,
   sectionToIssueLabel,
   specHasPendingClarificationSection,
   specKitFeatureDir,
+  type HandoffProfile,
   type IntegrationHandoffItem,
   type NextTaskDocumentLayout,
   type SddAnalyzeReport,
   type SddAnalyzeStatus,
+  type SpecEngineVersion,
   type SpecKitBundleFile,
   type TasksToIssuesBody,
 } from "@theforge/shared-types";
@@ -66,6 +69,7 @@ import {
 } from "./document-clarify.util.js";
 import {
   analyzeAgentGovernanceSlice,
+  buildMinimalRepoHandoffExport,
   buildProjectDeliverableExportInput,
   buildUnifiedHandoff,
   enrichSpecKitFilesForHandoff,
@@ -123,6 +127,7 @@ export interface ResolveClarificationsResult {
 export interface RepoHandoffExport {
   featureDir: string;
   projectName: string;
+  handoffProfile?: HandoffProfile;
   specKitFiles: SpecKitBundleFile[];
   agentGovernance: {
     present: boolean;
@@ -236,10 +241,30 @@ export class SddIntegrationService {
   /**
    * Bundle completo para "Llevar al repo": spec-kit + agent governance + IMPLEMENT.md + consumption guide.
    */
-  async getRepoHandoffExport(projectId: string): Promise<RepoHandoffExport> {
+  async getRepoHandoffExport(
+    projectId: string,
+    requestedProfile?: HandoffProfile,
+  ): Promise<RepoHandoffExport> {
     const project = await this.loadProject(projectId);
     const stage = pickPrimaryStage(project.stages);
     await this.assertCascadeAccuracyHardGate(project, stage);
+
+    const effectiveProfile = resolveHandoffProfile({
+      requestedProfile,
+      specEngineVersion:
+        (project as { specEngineVersion?: SpecEngineVersion }).specEngineVersion ?? "V1",
+    });
+
+    if (effectiveProfile === "minimal-executable") {
+      return {
+        featureDir: specKitFeatureDir(stage?.ordinal ?? 1, project.name),
+        projectName: project.name,
+        handoffProfile: "minimal-executable",
+        specKitFiles: buildMinimalRepoHandoffExport(project, stage),
+        agentGovernance: { present: false, files: [] },
+      };
+    }
+
     const unified = buildUnifiedHandoff(
       project,
       loadConsumptionGuideMarkdown(specKitFeatureDir(stage?.ordinal ?? 1, project.name)),
@@ -281,6 +306,7 @@ export class SddIntegrationService {
     return {
       featureDir: unified.featureDir,
       projectName: unified.projectName,
+      handoffProfile: "legacy-full",
       specKitFiles,
       agentGovernance: scaffoldToRepoHandoffGovernance(agentGovernance),
     };

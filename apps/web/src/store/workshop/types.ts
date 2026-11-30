@@ -8,6 +8,7 @@ import type {
   MddDeliveryGateResult,
   MddSemaphoreVerdict,
   ProjectType,
+  SpecEngineVersion,
 } from "@theforge/shared-types";
 import type { DesignProposalResponse } from "@/lib/design-first-api";
 
@@ -281,6 +282,7 @@ export interface Project {
   /** Inferencia / plan propuesto; no aplica a `complexity` hasta confirmación explícita. */
   complexityPending?: ComplexityPending | null;
   projectType?: ProjectType;
+  specEngineVersion?: SpecEngineVersion;
   /** Enfoque metodológico: DOMAIN_FIRST (default) o UX_FIRST (traducción técnica). */
   approach?: "DOMAIN_FIRST" | "UX_FIRST";
   /** Insumo visual para proyectos UX-First (Figma URL, especificación de pantallas, etc.). */

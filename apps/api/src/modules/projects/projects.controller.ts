@@ -44,6 +44,8 @@ import {
   resolveClarificationsBodySchema,
   tasksToIssuesBodySchema,
   clearMddDependentDeliverablesBodySchema,
+  HandoffProfileEnum,
+  type HandoffProfile,
 } from "@theforge/shared-types";
 import { SddIntegrationService } from "./sdd-integration.service.js";
 import { PlanValidationService } from "./plan-validation.service.js";
@@ -369,8 +371,19 @@ export class ProjectsController {
    */
   @ProjectScoped("read")
   @Get(":id/export/repo-handoff")
-  exportRepoHandoff(@Param("id") id: string) {
-    return this.sddIntegration.getRepoHandoffExport(id);
+  exportRepoHandoff(@Param("id") id: string, @Query("profile") profile?: string) {
+    let parsedProfile: HandoffProfile | undefined;
+    const trimmed = profile?.trim();
+    if (trimmed) {
+      const parsed = HandoffProfileEnum.safeParse(trimmed);
+      if (!parsed.success) {
+        throw new BadRequestException(
+          `Perfil de handoff inválido: ${trimmed}. Valores permitidos: minimal-executable, legacy-full`,
+        );
+      }
+      parsedProfile = parsed.data;
+    }
+    return this.sddIntegration.getRepoHandoffExport(id, parsedProfile);
   }
 
   /**

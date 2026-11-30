@@ -107,3 +107,27 @@ export function countCostDrivers(mdd: string | null | undefined): CostDriverCoun
 
   return { entityCount, screenCount, extraEndpointCount };
 }
+
+export type SystemSpecCostDriverInput = {
+  entities?: readonly unknown[];
+  endpoints?: readonly unknown[];
+  screens?: readonly unknown[];
+};
+
+/**
+ * Cuenta drivers de costo directamente desde un `SystemSpecGraph` (o subconjunto tipado) sin parsear Markdown.
+ */
+export function countCostDriversFromSystemSpec(
+  spec: SystemSpecCostDriverInput | null | undefined,
+): CostDriverCounts {
+  if (!spec) {
+    return { entityCount: 0, screenCount: 0, extraEndpointCount: 0 };
+  }
+  const entityCount = Array.isArray(spec.entities) ? spec.entities.length : 0;
+  const extraEndpointCount = Array.isArray(spec.endpoints) ? spec.endpoints.length : 0;
+  const explicitScreens = Array.isArray(spec.screens) ? spec.screens.length : 0;
+  const screenCount =
+    explicitScreens > 0 ? explicitScreens : inferScreenCount(entityCount, extraEndpointCount);
+
+  return { entityCount, screenCount, extraEndpointCount };
+}

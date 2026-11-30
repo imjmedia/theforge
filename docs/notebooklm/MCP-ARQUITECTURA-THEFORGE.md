@@ -12,29 +12,29 @@ TheForge **no** implementa el mismo protocolo ni el mismo despliegue que el MCP 
 - **Cursor / IDE:** El MCP que configures en `~/.cursor/mcp.json` apuntando a TheForge sirve al **editor**, no sustituye la variable `THEFORGE_MCP_URL` de la API en producción.
 - **Crítica del evaluador en el chat** (`evaluatorCritique` en la respuesta del orquestador) viene del **pipeline TheForge** (evaluador opcional), no del endpoint TheForge: son canales independientes.
 
-## 2. Grafo SDD en TheForge (FalkorDB local)
+## 2. Grafo estructurado v2 (`systemSpecGraph`) vs FalkorDB SDD (legado)
 
-- **Qué es:** Instancia **FalkorDB** en el mismo stack (p. ej. `theforge-falkor-sdd` en Docker) para el **grafo documental** por **etapa**: nodos `Project`, `Stage`, `MDD_Section`, `DB_Entity`, `API_Endpoint` (y reglas de seguridad donde aplique); relaciones típicas `Project-[:HAS_STAGE]->Stage`, `Stage-[:IMPLEMENTS]->MDD_Section`, `Stage-[:OWNS_ENTITY]->DB_Entity`, `API_Endpoint-[:CONSUMES]->DB_Entity`, etc. La ingesta reconstruye el subgrafo de una etapa al sincronizar el MDD (no mezclar con etiquetas antiguas `Table`/`HAS_TABLE` en grafos viejos).
-- **Conexión:** `FALKORDB_SDD_URL` / `FALKORDB_URL` → cliente `falkordb` en `GraphMemoryService`. **No** pasa por el protocolo MCP.
-- **Consultas (agentes / Manager):** Cypher de solo lectura vía `query_sdd_graph`, `supervisor_query_sdd_graph` y `querySddGraphReadOnly`. Parámetros: **`params.projectId` o `params.stageId`** (al menos uno) para acotar el ámbito. Herramientas adicionales en el mismo toolset: `patch_mdd_section`, `propose_mdd_amendment` (enmienda §3/§4 desde extractos Blueprint/API).
+- **The Forge v2 (`specEngineVersion === 'V2'`):** La fuente estructurada por etapa es **`Stage.systemSpecGraph`** en PostgreSQL (validado por `systemSpecGraphSchema`), consultable bajo demanda desde agentes de código mediante las herramientas *just-in-time* de `@theforge/mcp-server`.
+- **FalkorDB SDD (legado / obsoleto):** Anteriormente existía un contenedor `theforge-falkor-sdd` en Docker para el grafo documental por etapa (`FALKORDB_SDD_URL`). Ese servicio ya no está activo en `docker-compose.yml` (se mantiene únicamente soporte de lectura/herramientas legado donde aplique).
 
-## 3. Si en el futuro TheForge expone su propio MCP
+## 3. MCP propio de The Forge (`@theforge/mcp-server`)
 
-Sería un **servidor MCP distinto** (herramientas sobre el Grafo SDD, proyectos, sesiones), con otro puerto/URL y otro contrato de herramientas. No reutiliza el endpoint de TheForge ni el binario AriadneSpecs. Sigue siendo **opcional (YAGNI)**: no sustituye TheForge, el Falkor SDD local ni las respuestas del orquestador en la app.
+El monorepo incluye su **propio servidor MCP** en `packages/mcp-server` (`@theforge/mcp-server`), con transporte **stdio** y **HTTP** (`StreamableHTTPServerTransport`), autenticado por `MCP_M2M_SECRET` contra `THEFORGE_API_URL`.
 
-- Variables sugeridas (ejemplo, no implementado aún): `THEFORGE_MCP_PORT`, documentación de tools en OpenAPI o README del servidor MCP.
-- **No** confundir con `THEFORGE_MCP_URL`.
+- Expone operaciones de proyectos, etapas, entregables, orquestador, flujo legacy y **herramientas *just-in-time* v2** sobre `SystemSpecGraph` (`get_entity_contract`, `get_endpoint_contract`, `get_task_context`).
+- **No** sustituye a AriadneSpecs (`THEFORGE_MCP_URL`) ni mezcla credenciales. Detalle completo: [THEFORGE-MCP-SERVER.md](THEFORGE-MCP-SERVER.md).
 
 ## 4. Resumen
 
 | Capa              | Transporte      | Datos                    |
 |------------------|-----------------|---------------------------|
 | AriadneSpecs MCP (`THEFORGE_MCP_URL`) | HTTPS JSON-RPC (Streamable HTTP) | Código / grafo indexado (cliente: `TheForgeService`) |
-| FalkorDB SDD     | Redis/FalkorDB  | MDD y artefactos SDD      |
-| MCP TheForge (?) | STDIO/HTTP MCP  | Futuro; no es TheForge       |
+| `Stage.systemSpecGraph` (v2) | PostgreSQL (Prisma) | Grafo tipado v2 por etapa |
+| `@theforge/mcp-server` | STDIO / Streamable HTTP | Proyectos, entregables, legacy y contratos JIT v2 sobre la API Nest |
+| FalkorDB SDD (legado) | Redis/FalkorDB | Obsoleto en `docker-compose.yml` |
 
-Ver también: [THEFORGE-MCP.md](./THEFORGE-MCP.md), carpeta [integracion-theforge/](./integracion-theforge/README.md).
+Ver también: [THEFORGE-MCP.md](./THEFORGE-MCP.md), [THEFORGE-MCP-SERVER.md](./THEFORGE-MCP-SERVER.md), carpeta [integracion-theforge/](./integracion-theforge/README.md).
 
 ---
 
-*Corpus «The Forge - by Kreo» — NotebookLM sync 2026-06-10 (pnpm). Rutas relativas al monorepo `theforge`.*
+*Corpus «The Forge - by Kreo» — actualizado 2026-11-29 (v2).*

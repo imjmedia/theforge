@@ -7,6 +7,7 @@ import { getRequestUserId } from "../../common/request-user.store.js";
 import {
   cloneProjectBodySchema,
   createProjectSchema,
+  resolveDefaultSpecEngineVersion,
   type CreateProjectDto,
 } from "@theforge/shared-types";
 import { TheForgeService } from "../theforge/theforge.service.js";
@@ -71,6 +72,8 @@ export class ProjectLifecycleService {
         hasUxTeam: parsed.hasUxTeam ?? (parsed.approach === "UX_FIRST"),
         complexity: parsed.complexity as ComplexityLevel,
         projectType: parsed.projectType,
+        specEngineVersion:
+          parsed.specEngineVersion ?? resolveDefaultSpecEngineVersion(parsed.projectType),
         theforgeProjectId: parsed.theforgeProjectId ?? undefined,
         stages: {
           create: {

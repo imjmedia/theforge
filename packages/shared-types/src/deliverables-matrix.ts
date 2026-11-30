@@ -1,4 +1,4 @@
-import type { ComplexityLevel, ProjectApproach, ProjectType } from "./project.js";
+import type { ComplexityLevel, ProjectApproach, ProjectType, SpecEngineVersion } from "./project.js";
 import { detectWebSurfaces } from "./web-surfaces.util.js";
 
 /** Claves de entregables para despacho dinámico (backend). */
@@ -186,7 +186,19 @@ export const DELIVERABLE_WAVES_DESIGN_FIRST_BY_COMPLEXITY: Record<
   HIGH: DESIGN_FIRST_WAVE_HIGH,
 };
 
+/** Oleadas V2: solo núcleo IA ejecutable (el resto vive compilado en SystemSpecGraph). */
+export const DELIVERABLE_WAVES_V2_BY_COMPLEXITY: Record<ComplexityLevel, DeliverableWaveStep[][]> = {
+  LOW: [["tasks"]],
+  MEDIUM: [["tasks"]],
+  HIGH: [["mdd_canonical"], ["tasks"]],
+};
+
+/** Vistas humanas comerciales V2 (bajo demanda). */
+export const V2_COMMERCIAL_HUMAN_VIEWS = ["brd", "use_cases_user_stories", "ux_ui_guide", "aem"] as const;
+
 export type DeliverableWaveOptions = {
+  /** Motor de spec; V2 usa oleadas reducidas. */
+  specEngineVersion?: SpecEngineVersion;
   /** Metodología del proyecto (DOMAIN_FIRST por defecto vs UX_FIRST con traducción técnica). */
   approach?: ProjectApproach;
   /** Tipo de proyecto; DESIGN_FIRST usa oleadas propias. */
@@ -202,6 +214,19 @@ export function resolveDeliverableWaves(
   complexity: ComplexityLevel,
   opts?: DeliverableWaveOptions,
 ): DeliverableWaveStep[][] {
+  if (opts?.specEngineVersion === "V2") {
+    const v2 = DELIVERABLE_WAVES_V2_BY_COMPLEXITY[complexity].map((w) => [...w]);
+    const tasksIdx = v2.findIndex((w) => w.includes("tasks"));
+    const at = tasksIdx >= 0 ? tasksIdx : v2.length;
+    if (opts.projectType === "DESIGN_FIRST") {
+      v2.splice(at, 0, [DELIVERABLE_DESIGN_SCREENS_RENDER_STEP]);
+    } else if (
+      opts.hasWebSurfaces ?? detectWebSurfaces(opts.mddMarkdown, opts.blueprintMarkdown)
+    ) {
+      v2.splice(at, 0, [DELIVERABLE_UI_SCREENS_SYNC_STEP]);
+    }
+    return v2;
+  }
   if (opts?.projectType === "DESIGN_FIRST") {
     return DELIVERABLE_WAVES_DESIGN_FIRST_BY_COMPLEXITY[complexity].map((w) => [...w]);
   }

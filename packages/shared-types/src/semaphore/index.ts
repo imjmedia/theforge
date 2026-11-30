@@ -4,3 +4,4 @@ export * from "./completeness-phase.js";
 export * from "./hash-normalize.js";
 export * from "./deliverables-gate.js";
 export * from "./evaluate.js";
+export * from "./evaluate-system-spec.js";

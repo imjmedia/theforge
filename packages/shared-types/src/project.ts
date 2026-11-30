@@ -4,6 +4,25 @@ import { StatusEnum } from "./status.js";
 export const ProjectTypeEnum = z.enum(["NEW", "LEGACY", "DESIGN_FIRST"]);
 export type ProjectType = z.infer<typeof ProjectTypeEnum>;
 
+/** Motor de especificación: V1 (MDD clásico 7 secciones) o V2 (contratos ejecutables). */
+export const SpecEngineVersionEnum = z.enum(["V1", "V2"]);
+export type SpecEngineVersion = z.infer<typeof SpecEngineVersionEnum>;
+
+/** Perfil de exportación para `repo-handoff`. */
+export const HandoffProfileEnum = z.enum(["minimal-executable", "legacy-full"]);
+export type HandoffProfile = z.infer<typeof HandoffProfileEnum>;
+
+/**
+ * Versión por defecto al crear un proyecto:
+ * - `LEGACY` conserva `V1` (flujo brownfield clásico).
+ * - `NEW` y `DESIGN_FIRST` arrancan en `V2` por defecto.
+ */
+export function resolveDefaultSpecEngineVersion(
+  projectType?: ProjectType | null,
+): SpecEngineVersion {
+  return projectType === "LEGACY" ? "V1" : "V2";
+}
+
 /** Enfoque metodológico del proyecto: Domain-First (actual) o UX-First (traducción técnica). */
 export const ProjectApproachEnum = z.enum(["DOMAIN_FIRST", "UX_FIRST"]);
 /** @deprecated Sustituido por Design-First (`ProjectType.DESIGN_FIRST`); conservado por filas existentes. */
@@ -36,6 +55,7 @@ export const createProjectSchema = z
     hasUxTeam: z.boolean().default(false),
     complexity: ComplexityLevelEnum.default("HIGH"),
     projectType: ProjectTypeEnum.default("NEW"),
+    specEngineVersion: SpecEngineVersionEnum.optional(),
     theforgeProjectId: z.string().uuid().optional().nullable(),
     /** Grupo destino al crear; si se omite, el backend usa el grupo por defecto. */
     groupId: z.string().uuid().optional(),
@@ -140,6 +160,7 @@ export const projectResponseSchema = z.object({
   groupId: z.string().uuid(),
   groupName: z.string().optional(),
   projectType: ProjectTypeEnum,
+  specEngineVersion: SpecEngineVersionEnum.optional(),
   requireBrdTobeGate: z.boolean(),
   theforgeProjectId: z.string().nullable(),
   hasUxTeam: z.boolean(),

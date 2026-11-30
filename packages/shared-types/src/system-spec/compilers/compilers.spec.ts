@@ -1,0 +1,472 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { extractMddSection } from "../../spec-kit-bundle.js";
+import {
+  compileDataContract,
+  compileSystemSpecBundle,
+  compileSystemSpecToAgentsMd,
+  compileSystemSpecToDockerCompose,
+  compileSystemSpecToEnvExample,
+  compileSystemSpecToMdd7Sections,
+  compileSystemSpecToMermaidEr,
+  compileSystemSpecToOpenApi,
+  compileSystemSpecToPrismaSchema,
+  compileSystemSpecToSpecMd,
+  compileSystemSpecToSqlDdl,
+  registerOrmAdapter,
+  resolveOrmAdapter,
+  systemSpecGraphSchema,
+  type SystemSpecGraph,
+} from "../index.js";
+
+function buildFullSpec(overrides?: Partial<SystemSpecGraph>): SystemSpecGraph {
+  const base = systemSpecGraphSchema.parse({
+    projectName: "LedgerCore",
+    summary: "Plataforma de conciliación de facturas B2B.",
+    scope: {
+      inScope: ["Gestión de clientes", "Emisión de facturas", "Transferencias entre cuentas"],
+      outOfScope: ["Facturación CFDI 4.0", "App móvil nativa"],
+      actors: [
+        { name: "admin", description: "Administrador financiero" },
+        { name: "analyst", description: "Analista contable" },
+      ],
+    },
+    stack: {
+      runtime: "Node.js 22",
+      backendFramework: "NestJS 11",
+      frontendFramework: "React 19",
+      database: "PostgreSQL 16",
+      orm: "Prisma",
+      packageManager: "pnpm",
+      packages: [
+        { name: "@nestjs/common", version: "11.0.0", purpose: "API HTTP" },
+        { name: "zod", version: "3.23.8", purpose: "Validación de esquemas" },
+      ],
+    },
+    technicalMetadata: ["high_security", "cicd_pipeline"],
+    entities: [
+      {
+        name: "Customer",
+        tableName: "customers",
+        primaryKey: "id",
+        indexes: ["taxId"],
+        fields: [
+          { name: "id", type: "UUID", required: true, constraints: [] },
+          { name: "taxId", type: "String", required: true, constraints: [{ type: "unique" }] },
+          {
+            name: "status",
+            type: "String",
+            required: true,
+            constraints: [{ type: "default", value: "active" }, { type: "index" }],
+          },
+        ],
+      },
+      {
+        name: "Invoice",
+        tableName: "invoices",
+        primaryKey: "id",
+        indexes: ["customerId, issuedAt"],
+        fields: [
+          { name: "id", type: "UUID", required: true, constraints: [] },
+          {
+            name: "customerId",
+            type: "UUID",
+            required: true,
+            constraints: [
+              {
+                type: "foreign_key",
+                reference: { entity: "Customer", field: "id", onDelete: "CASCADE" },
+              },
+            ],
+          },
+          {
+            name: "reviewedById",
+            type: "UUID",
+            required: false,
+            constraints: [
+              {
+                type: "foreign_key",
+                reference: { entity: "Customer", field: "id", onDelete: "SET_NULL" },
+              },
+            ],
+          },
+          { name: "amountCents", type: "Int", required: true, constraints: [{ type: "default", value: "0" }] },
+          { name: "issuedAt", type: "DateTime", required: true, constraints: [{ type: "default", value: "now()" }] },
+        ],
+      },
+      {
+        name: "Category",
+        tableName: "categories",
+        primaryKey: "id",
+        fields: [
+          { name: "id", type: "UUID", required: true, constraints: [] },
+          { name: "name", type: "String", required: true, constraints: [{ type: "unique" }] },
+          {
+            name: "parentId",
+            type: "UUID",
+            required: true,
+            constraints: [
+              {
+                type: "foreign_key",
+                reference: { entity: "Category", field: "id", onDelete: "SET_NULL" },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    endpoints: [
+      {
+        path: "/api/invoices",
+        method: "POST",
+        description: "Crear factura",
+        authRequired: true,
+        rolesAllowed: ["admin"],
+        targetEntity: "Invoice",
+        requestSchema: {
+          type: "object",
+          required: ["customerId", "amountCents"],
+          properties: {
+            customerId: { type: "string", format: "uuid" },
+            amountCents: { type: "integer" },
+          },
+        },
+        responseSchema: {
+          type: "object",
+          required: ["id"],
+          properties: { id: { type: "string", format: "uuid" } },
+        },
+      },
+      {
+        path: "/api/invoices/:id",
+        method: "GET",
+        description: "Obtener factura por ID",
+        authRequired: true,
+        rolesAllowed: ["admin", "analyst"],
+        targetEntity: "Invoice",
+      },
+    ],
+    services: [
+      {
+        name: "InvoicesModule",
+        layer: "backend_module",
+        handledEndpoints: ["/api/invoices", "/api/invoices/:id"],
+        dependencies: ["PrismaService"],
+      },
+    ],
+    screens: [
+      {
+        id: "SCR-INV-LIST",
+        name: "Facturas",
+        route: "/invoices",
+        authRequired: true,
+        entities: ["Invoice", "Customer"],
+      },
+    ],
+    invariants: [
+      {
+        id: "INV-01",
+        title: "Monto positivo",
+        rule: "amountCents debe ser mayor que 0",
+        entities: ["Invoice"],
+        gherkin: "Given amountCents <= 0\nWhen POST /api/invoices\nThen status 400",
+      },
+    ],
+    security: {
+      authStrategy: "JWT Bearer + RBAC",
+      rbacMatrix: [
+        { role: "admin", resource: "invoices", actions: ["create", "read", "update", "delete"] },
+        { role: "analyst", resource: "invoices", actions: ["read"] },
+      ],
+      rateLimiting: "100 req/min por IP",
+      sensitiveDataNotes: ["Enmascarar taxId en logs"],
+    },
+    infra: {
+      envVars: [
+        {
+          name: "DATABASE_URL",
+          required: true,
+          example: "postgresql://user:pass@localhost:5432/ledger",
+          description: "Cadena de conexión PostgreSQL",
+        },
+        {
+          name: "JWT_SECRET",
+          required: true,
+          example: "change_me_secret",
+        },
+      ],
+      services: [
+        {
+          name: "postgres",
+          image: "postgres:16-alpine",
+          ports: ["5432:5432"],
+          env: { POSTGRES_DB: "ledger" },
+        },
+      ],
+      deploymentTarget: "Docker / Fly.io",
+      healthCheckPath: "/health",
+    },
+    adrs: [
+      {
+        id: "ADR-001",
+        title: "Montos en centavos",
+        decision: "Usar Int para amountCents",
+        rationale: "Evitar errores de punto flotante",
+      },
+    ],
+  });
+
+  return systemSpecGraphSchema.parse({ ...base, ...overrides });
+}
+
+describe("SystemSpecGraph Phase 2 deterministic compilers", () => {
+  it("compila schema.prisma válido con múltiples FKs, auto-relaciones, SET_NULL, @@map y @@index", () => {
+    const spec = buildFullSpec();
+    const prisma = compileSystemSpecToPrismaSchema(spec);
+
+    assert.match(prisma, /generator client \{\s+provider = "prisma-client-js"/);
+    assert.match(prisma, /datasource db \{\s+provider = "postgresql"/);
+    assert.match(prisma, /model Customer \{/);
+    assert.match(prisma, /id String @id @default\(uuid\(\)\)/);
+    assert.match(prisma, /taxId String @unique/);
+    assert.match(prisma, /status String @default\("active"\)/);
+    assert.match(prisma, /@@index\(\[status\]\)/);
+    assert.match(prisma, /@@index\(\[taxId\]\)/);
+    assert.match(prisma, /@@map\("customers"\)/);
+
+    // Múltiples FKs hacia Customer desde Invoice con nombres de relación únicos
+    assert.match(
+      prisma,
+      /customer Customer @relation\("CustomerToInvoice_customerId", fields: \[customerId\], references: \[id\], onDelete: Cascade\)/,
+    );
+    assert.match(prisma, /reviewedById String\?/);
+    assert.match(
+      prisma,
+      /reviewedBy Customer\? @relation\("CustomerToInvoice_reviewedById", fields: \[reviewedById\], references: \[id\], onDelete: SetNull\)/,
+    );
+    assert.match(prisma, /invoices_customerId Invoice\[\] @relation\("CustomerToInvoice_customerId"\)/);
+    assert.match(prisma, /invoices_reviewedById Invoice\[\] @relation\("CustomerToInvoice_reviewedById"\)/);
+
+    // Auto-relación con SET_NULL fuerza scalar y relación opcionales (?) aunque required sea true
+    assert.match(prisma, /parentId String\?/);
+    assert.match(
+      prisma,
+      /parent Category\? @relation\("CategoryToCategory_parentId", fields: \[parentId\], references: \[id\], onDelete: SetNull\)/,
+    );
+    assert.match(prisma, /categories Category\[\] @relation\("CategoryToCategory_parentId"\)/);
+    assert.match(prisma, /@@index\(\[customerId, issuedAt\]\)/);
+  });
+
+  it("resuelve provider sqlite/mysql en Prisma y evita colisiones de nombre en relaciones", () => {
+    const sqliteSpec = buildFullSpec({
+      stack: {
+        ...buildFullSpec().stack,
+        database: "SQLite 3",
+      },
+      entities: [
+        {
+          name: "User",
+          primaryKey: "id",
+          fields: [{ name: "id", type: "UUID", required: true, constraints: [] }],
+        },
+        {
+          name: "Profile",
+          primaryKey: "id",
+          fields: [
+            { name: "id", type: "UUID", required: true, constraints: [] },
+            { name: "user", type: "String", required: true, constraints: [] },
+            {
+              name: "userId",
+              type: "UUID",
+              required: true,
+              constraints: [
+                { type: "unique" },
+                { type: "foreign_key", reference: { entity: "User", field: "id", onDelete: "RESTRICT" } },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const prisma = compileSystemSpecToPrismaSchema(sqliteSpec);
+    assert.match(prisma, /provider = "sqlite"/);
+    // Colisión con el campo escalar "user" -> "user_rel"
+    assert.match(
+      prisma,
+      /user_rel User @relation\("UserToProfile_userId", fields: \[userId\], references: \[id\], onDelete: Restrict\)/,
+    );
+    // 1:1 porque userId tiene @unique -> inverso opcional Profile?
+    assert.match(prisma, /profile Profile\? @relation\("UserToProfile_userId"\)/);
+
+    const mysqlSpec = buildFullSpec({
+      stack: { ...buildFullSpec().stack, database: "MySQL 8" },
+    });
+    assert.match(compileSystemSpecToPrismaSchema(mysqlSpec), /provider = "mysql"/);
+  });
+
+  it("compila SQL DDL determinista con CREATE TABLE IF NOT EXISTS, UNIQUE, DEFAULT y CREATE INDEX IF NOT EXISTS", () => {
+    const spec = buildFullSpec();
+    const sql = compileSystemSpecToSqlDdl(spec);
+
+    assert.match(sql, /CREATE TABLE IF NOT EXISTS customers \(/);
+    assert.match(sql, /id UUID PRIMARY KEY DEFAULT gen_random_uuid\(\)/);
+    assert.match(sql, /tax_id VARCHAR\(255\) NOT NULL UNIQUE/);
+    assert.match(sql, /status VARCHAR\(255\) NOT NULL DEFAULT 'active'/);
+    assert.match(sql, /amount_cents INTEGER NOT NULL DEFAULT 0/);
+    assert.match(sql, /issued_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP/);
+    assert.match(sql, /REFERENCES customers\(id\) ON DELETE CASCADE/);
+    assert.match(sql, /reviewed_by_id UUID REFERENCES customers\(id\) ON DELETE SET NULL/);
+    assert.match(sql, /CREATE INDEX IF NOT EXISTS idx_customers_status ON customers \(status\);/);
+    assert.match(sql, /CREATE INDEX IF NOT EXISTS idx_invoices_customer_id_issued_at ON invoices \(customer_id, issued_at\);/);
+
+    // Orden topológico: customers antes de invoices
+    assert.ok(sql.indexOf("CREATE TABLE IF NOT EXISTS customers") < sql.indexOf("CREATE TABLE IF NOT EXISTS invoices"));
+  });
+
+  it("resuelve adaptadores ORM (Prisma vs Drizzle/TypeORM/SQLAlchemy) y compila contrato de datos", () => {
+    assert.equal(resolveOrmAdapter("Prisma").path, "contracts/schema.prisma");
+    assert.equal(resolveOrmAdapter("Drizzle").path, "contracts/schema.sql");
+    assert.equal(resolveOrmAdapter("TypeORM").orm, "sql");
+    assert.equal(resolveOrmAdapter("SQLAlchemy").orm, "sql");
+    assert.equal(resolveOrmAdapter("Kysely").orm, "sql");
+    assert.equal(resolveOrmAdapter(undefined).orm, "sql");
+
+    const prismaContract = compileDataContract(buildFullSpec());
+    assert.equal(prismaContract.orm, "prisma");
+    assert.equal(prismaContract.path, "contracts/schema.prisma");
+    assert.match(prismaContract.content, /model Customer/);
+
+    const drizzleSpec = buildFullSpec({
+      stack: { ...buildFullSpec().stack, orm: "Drizzle" },
+    });
+    const drizzleContract = compileDataContract(drizzleSpec);
+    assert.equal(drizzleContract.orm, "sql");
+    assert.equal(drizzleContract.path, "contracts/schema.sql");
+    assert.match(drizzleContract.content, /CREATE TABLE IF NOT EXISTS customers/);
+
+    registerOrmAdapter("custom-orm", {
+      orm: "sql",
+      path: "contracts/custom.sql",
+      compile: () => "-- custom\n",
+    });
+    assert.equal(resolveOrmAdapter("custom-orm").path, "contracts/custom.sql");
+  });
+
+  it("compila OpenAPI 3.1.0 válido en objeto, YAML y JSON", () => {
+    const spec = buildFullSpec();
+    const openapi = compileSystemSpecToOpenApi(spec);
+    assert.equal(openapi.specObject.openapi, "3.1.0");
+    assert.match(openapi.yaml, /^openapi:\s*"?3\.1\.0"?/m);
+    assert.match(openapi.yaml, /\/api\/invoices:/);
+    const parsedJson = JSON.parse(openapi.json) as Record<string, unknown>;
+    assert.equal(parsedJson.openapi, "3.1.0");
+  });
+
+  it("compila Mermaid erDiagram limpio sin 'PK, FK' y solo relaciones entre entidades existentes", () => {
+    const base = buildFullSpec();
+    // Añadir FK colgante hacia entidad inexistente para verificar filtrado defensivo
+    const specWithDanglingFk: SystemSpecGraph = {
+      ...base,
+      entities: [
+        ...base.entities,
+        {
+          name: "AuditLog",
+          primaryKey: "id",
+          indexes: [],
+          fields: [
+            { name: "id", type: "UUID", required: true, constraints: [] },
+            {
+              name: "ghostId",
+              type: "UUID",
+              required: true,
+              constraints: [
+                { type: "foreign_key", reference: { entity: "GhostEntity", field: "id" } },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const er = compileSystemSpecToMermaidEr(specWithDanglingFk);
+    assert.ok(er.startsWith("erDiagram\n"));
+    assert.doesNotMatch(er, /PK,\s*FK/);
+    assert.doesNotMatch(er, /PK\s+FK/);
+    assert.match(er, /uuid id PK/);
+    assert.match(er, /string tax_id UK/);
+    assert.match(er, /uuid customer_id FK/);
+    assert.match(er, /CUSTOMER \|\|--o\{ INVOICE : "customer_id"/);
+    assert.doesNotMatch(er, /GHOST_ENTITY/);
+  });
+
+  it("compila SPEC.md v2 conciso y MDD canónico de 7 secciones", () => {
+    const spec = buildFullSpec();
+    const specMd = compileSystemSpecToSpecMd(spec);
+    assert.match(specMd, /### In-Scope/);
+    assert.match(specMd, /### Out-of-Scope/);
+    assert.match(specMd, /```gherkin/);
+    assert.match(specMd, /ADR-001/);
+    assert.match(specMd, /contracts\/schema\.prisma/);
+    assert.match(specMd, /contracts\/openapi\.yaml/);
+    // SPEC.md no debe duplicar DDL ni bloques model Prisma
+    assert.doesNotMatch(specMd, /CREATE TABLE/);
+    assert.doesNotMatch(specMd, /model Customer \{/);
+
+    const mdd = compileSystemSpecToMdd7Sections(spec);
+    for (let i = 1; i <= 7; i++) {
+      assert.ok(extractMddSection(mdd, i).length > 0, `Falta sección ## ${i} en MDD`);
+    }
+    const sec3 = extractMddSection(mdd, 3);
+    assert.match(sec3, /```prisma/);
+    assert.match(sec3, /```mermaid\nerDiagram/);
+    const sec4 = extractMddSection(mdd, 4);
+    assert.match(sec4, /\| Método \| Ruta \| Descripción \| Auth \| Entidad \|/);
+    assert.match(sec4, /\| POST \| `\/api\/invoices` \| Crear factura \| JWT \(admin\) \| Invoice \|/);
+    const sec5 = extractMddSection(mdd, 5);
+    assert.match(sec5, /INV-01/);
+    assert.match(sec5, /SCR-INV-LIST/);
+    const sec6 = extractMddSection(mdd, 6);
+    assert.match(sec6, /JWT Bearer \+ RBAC/);
+    const sec7 = extractMddSection(mdd, 7);
+    assert.match(sec7, /postgres:16-alpine/);
+  });
+
+  it("compila .env.example y docker-compose.yml o retorna null si están vacíos", () => {
+    const full = buildFullSpec();
+    const env = compileSystemSpecToEnvExample(full);
+    const compose = compileSystemSpecToDockerCompose(full);
+    assert.ok(env !== null);
+    assert.match(env, /DATABASE_URL=/);
+    assert.ok(compose !== null);
+    assert.match(compose, /services:\n {2}postgres:\n {4}image: postgres:16-alpine/);
+
+    const emptyInfra = buildFullSpec({
+      infra: { envVars: [], services: [], healthCheckPath: "/health" },
+    });
+    assert.equal(compileSystemSpecToEnvExample(emptyInfra), null);
+    assert.equal(compileSystemSpecToDockerCompose(emptyInfra), null);
+  });
+
+  it("compila AGENTS.md ≤ 60 líneas y bundle completo con extraFiles", () => {
+    const spec = buildFullSpec();
+    const agents = compileSystemSpecToAgentsMd(spec, ["SPEC.md", "contracts/schema.prisma"]);
+    assert.ok(agents.trimEnd().split("\n").length <= 60);
+    assert.match(agents, /contracts\/schema\.prisma/);
+
+    const bundle = compileSystemSpecBundle(spec, {
+      extraFiles: [{ path: "TASKS.md", content: "- [ ] Implementar módulo facturas\n" }],
+    });
+    const paths = bundle.files.map((f) => f.path);
+    assert.equal(paths[0], "AGENTS.md");
+    assert.ok(paths.includes("SPEC.md"));
+    assert.ok(paths.includes("contracts/schema.prisma"));
+    assert.ok(paths.includes("contracts/openapi.yaml"));
+    assert.ok(paths.includes("design/pantallas.md"));
+    assert.ok(paths.includes(".env.example"));
+    assert.ok(paths.includes("docker-compose.yml"));
+    assert.ok(paths.includes("TASKS.md"));
+    assert.equal(bundle.dataContract.orm, "prisma");
+    assert.equal(bundle.openApiSpec.openapi, "3.1.0");
+    assert.ok(bundle.agentsMd.trimEnd().split("\n").length <= 60);
+  });
+});

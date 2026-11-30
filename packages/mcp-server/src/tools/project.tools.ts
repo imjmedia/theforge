@@ -32,6 +32,7 @@ export const PROJECT_TOOLS: McpTool[] = [
         name: { type: "string", description: "Nombre del proyecto" },
         projectType: { type: "string", enum: ["NEW", "LEGACY"], description: "Tipo de proyecto" },
         hasUxTeam: { type: "boolean", description: "Equipo UX disponible" },
+        specEngineVersion: { type: "string", enum: ["V1", "V2"], description: "Versión del motor de spec" },
         theforgeProjectId: { type: "string", description: "UUID del proyecto en TheForge/Ariadne (requerido si LEGACY)" },
       },
       required: ["name"],

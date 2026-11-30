@@ -126,3 +126,21 @@ describe("DELIVERABLE_WAVES_BY_COMPLEXITY", () => {
   });
 });
 
+
+import { describe as describeV2, it as itV2 } from "node:test";
+import assertV2 from "node:assert/strict";
+import { resolveDeliverableWaves as resolveV2 } from "./deliverables-matrix.js";
+
+describeV2("waves V2", () => {
+  itV2("V2 reduce a núcleo IA", () => {
+    const w = resolveV2("HIGH", { specEngineVersion: "V2", hasWebSurfaces: true }).flat();
+    assertV2.deepEqual(w, ["mdd_canonical", "ui_screens_sync", "tasks"]);
+  });
+  itV2("DESIGN_FIRST V2 inserta render", () => {
+    const w = resolveV2("LOW", { specEngineVersion: "V2", projectType: "DESIGN_FIRST" }).flat();
+    assertV2.deepEqual(w, ["design_screens_render", "tasks"]);
+  });
+  itV2("V1 intacto", () => {
+    assertV2.ok(resolveV2("LOW", { specEngineVersion: "V1" }).flat().includes("user_stories"));
+  });
+});

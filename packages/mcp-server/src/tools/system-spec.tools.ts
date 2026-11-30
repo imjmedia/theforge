@@ -1,0 +1,202 @@
+import { pickPrimaryStageFromApi, resolveTasksSsotFromProjectApi } from "../mcp-ssot.util.js";
+import type { McpApiClient, McpHandler, McpTool } from "../mcp-tool.types.js";
+
+type Rec = Record<string, unknown>;
+const isRec = (v: unknown): v is Rec => v != null && typeof v === "object" && !Array.isArray(v);
+const arr = (v: unknown): Rec[] => (Array.isArray(v) ? v.filter(isRec) : []);
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+const lc = (v: unknown): string => str(v).toLowerCase();
+
+export const SYSTEM_SPEC_TOOLS: McpTool[] = [
+  {
+    name: "get_entity_contract",
+    description:
+      "JIT: devuelve el contrato de UNA entidad (campos, constraints, FKs) + invariantes y endpoints que la tocan, desde systemSpecGraph (fallback architectureGraph) de la etapa.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: { type: "string" },
+        entityName: { type: "string" },
+        stageId: { type: "string", description: "Etapa objetivo (default: activa)" },
+      },
+      required: ["projectId", "entityName"],
+    },
+  },
+  {
+    name: "get_endpoint_contract",
+    description:
+      "JIT: devuelve el contrato de UN endpoint (método, ruta, auth/roles, requestSchema, responseSchema, errorCodes, entidad objetivo).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: { type: "string" },
+        path: { type: "string" },
+        method: { type: "string" },
+        stageId: { type: "string" },
+      },
+      required: ["projectId", "path"],
+    },
+  },
+  {
+    name: "get_task_context",
+    description:
+      "JIT: devuelve SOLO una tarea (taskId o primera pendiente) + el subconjunto mínimo de entidades, endpoints e invariantes que toca.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: { type: "string" },
+        taskId: { type: "string" },
+        stageId: { type: "string" },
+      },
+      required: ["projectId"],
+    },
+  },
+];
+
+function pickStage(project: Rec, stageId?: string): Rec | null {
+  const stages = arr(project.stages);
+  if (stageId) return stages.find((s) => s.id === stageId) ?? null;
+  return pickPrimaryStageFromApi(stages);
+}
+
+function pickGraph(stage: Rec | null, project: Rec): { graph: Rec | null; source: string | null } {
+  for (const key of ["systemSpecGraph", "architectureGraph"]) {
+    const g = stage?.[key] ?? project[key];
+    if (isRec(g)) return { graph: g, source: key };
+  }
+  return { graph: null, source: null };
+}
+
+function entityName(e: Rec): string {
+  return str(e.name) || str(e.id);
+}
+function mentions(obj: unknown, name: string): boolean {
+  return JSON.stringify(obj ?? "").toLowerCase().includes(name.toLowerCase());
+}
+const err = (error: string, extra: Rec = {}) => JSON.stringify({ error, ...extra });
+
+async function load(api: McpApiClient, args: Rec) {
+  const projectId = str(args.projectId);
+  const stageId = str(args.stageId) || undefined;
+  const project = (await api.get(`/projects/${projectId}`)) as Rec;
+  const stage = pickStage(project, stageId);
+  if (stageId && !stage) {
+    return { fail: err(`Etapa ${stageId} no encontrada`, { availableStages: arr(project.stages).map((s) => s.id) }) };
+  }
+  const { graph, source } = pickGraph(stage, project);
+  if (!graph) return { fail: err("La etapa no tiene systemSpecGraph ni architectureGraph", { projectId, stageId: stage?.id ?? null }) };
+  return { project, stage, graph, source, projectId };
+}
+
+function endpointOut(ep: Rec) {
+  return {
+    method: ep.method ?? null,
+    path: ep.path ?? null,
+    auth: ep.auth ?? ep.authRequired ?? null,
+    roles: ep.roles ?? ep.rbac ?? ep.allowedRoles ?? null,
+    requestSchema: ep.requestSchema ?? null,
+    responseSchema: ep.responseSchema ?? null,
+    errorCodes: ep.errorCodes ?? null,
+    targetEntity: ep.targetEntity ?? null,
+  };
+}
+
+function normPath(p: string): string {
+  return p.trim().replace(/\/+$/, "").toLowerCase();
+}
+
+export function createSystemSpecHandlers(api: McpApiClient): Record<string, McpHandler> {
+  return {
+    async get_entity_contract(args) {
+      const name = str(args.entityName);
+      const r = await load(api, args);
+      if ("fail" in r) return r.fail as string;
+      const entities = arr(r.graph.entities);
+      const entity = entities.find((e) => entityName(e).toLowerCase() === name.toLowerCase());
+      if (!entity) {
+        return err(`Entidad '${name}' no encontrada`, { availableEntities: entities.map(entityName), source: r.source });
+      }
+      const ename = entityName(entity);
+      return JSON.stringify({
+        projectId: r.projectId,
+        stageId: r.stage?.id ?? null,
+        source: r.source,
+        entity,
+        invariants: arr(r.graph.invariants).filter((i) => mentions(i, ename)),
+        endpoints: arr(r.graph.endpoints)
+          .filter((e) => lc(e.targetEntity) === ename.toLowerCase())
+          .map(endpointOut),
+      });
+    },
+
+    async get_endpoint_contract(args) {
+      const path = normPath(str(args.path));
+      const method = str(args.method).toUpperCase();
+      const r = await load(api, args);
+      if ("fail" in r) return r.fail as string;
+      const eps = arr(r.graph.endpoints);
+      const matches = eps.filter(
+        (e) => normPath(str(e.path)) === path && (!method || str(e.method).toUpperCase() === method),
+      );
+      if (matches.length === 0) {
+        return err(`Endpoint '${method} ${args.path}' no encontrado`, {
+          availableEndpoints: eps.map((e) => `${str(e.method)} ${str(e.path)}`),
+          source: r.source,
+        });
+      }
+      return JSON.stringify({
+        projectId: r.projectId,
+        stageId: r.stage?.id ?? null,
+        source: r.source,
+        endpoints: matches.map(endpointOut),
+      });
+    },
+
+    async get_task_context(args) {
+      const taskId = str(args.taskId);
+      const r = await load(api, args);
+      if ("fail" in r) return r.fail as string;
+      const ssot = resolveTasksSsotFromProjectApi(r.project, r.stage);
+      const tj = ssot.tasksJson;
+      const raw: unknown[] = Array.isArray(tj)
+        ? tj
+        : isRec(tj)
+          ? Array.isArray(tj.tasks)
+            ? tj.tasks
+            : Array.isArray(tj.phases)
+              ? arr(tj.phases).flatMap((p) => arr(p.tasks))
+              : []
+          : [];
+      const tasks = raw.filter(isRec);
+      if (tasks.length === 0) return err("No hay tasksJson con tareas en la etapa/proyecto", { projectId: r.projectId });
+      const isDone = (t: Rec) => /^(done|completed|complete|finished)$/i.test(str(t.status));
+      const task = taskId
+        ? tasks.find((t) => str(t.id) === taskId || str(t.taskId) === taskId)
+        : tasks.find((t) => !isDone(t));
+      if (!task) {
+        return err(taskId ? `Tarea '${taskId}' no encontrada` : "No hay tareas pendientes", {
+          availableTasks: tasks.map((t) => str(t.id) || str(t.taskId)),
+        });
+      }
+      const haystack = JSON.stringify({
+        t: task.title, d: task.description, f: task.targetFiles, e: task.targetEntities,
+      }).toLowerCase();
+      const entities = arr(r.graph.entities).filter((e) => {
+        const n = entityName(e).toLowerCase();
+        return n.length > 0 && haystack.includes(n);
+      });
+      const names = entities.map((e) => entityName(e).toLowerCase());
+      const endpoints = arr(r.graph.endpoints).filter(
+        (e) => names.includes(lc(e.targetEntity)) || (str(e.path) && haystack.includes(str(e.path).toLowerCase())),
+      );
+      const invariants = arr(r.graph.invariants).filter((i) => entities.some((e) => mentions(i, entityName(e))));
+      return JSON.stringify({
+        projectId: r.projectId,
+        stageId: r.stage?.id ?? null,
+        source: r.source,
+        task,
+        contracts: { entities, endpoints: endpoints.map(endpointOut), invariants },
+      });
+    },
+  };
+}

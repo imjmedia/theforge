@@ -2,7 +2,7 @@
 
 Paquete **`packages/mcp-server`** del monorepo The Forge: servidor **MCP propio** que expone la **API REST Nest** (`apps/api`) como herramientas MCP. **No es** el MCP **AriadneSpecs** (código indexado del cliente); ese sigue siendo externo (`THEFORGE_MCP_URL` → oráculo Ariadne). Este servidor es **The Forge sobre The Forge**: IDE u orquestador llama al MCP → JWT M2M → mismo backend que la web.
 
-**Última revisión:** 2026-06-10 (despliegue vía pnpm en monorepo).
+**Última revisión:** 2026-11-29 (The Forge v2 + herramientas *just-in-time* `SystemSpecGraph`).
 
 ---
 
@@ -42,9 +42,10 @@ El binario **ya no** usa `node --experimental-network-imports` (era ruido en log
 
 ## 3. Inventario de herramientas (alto nivel)
 
-Definidas en `packages/mcp-server/src/index.ts` (array `TOOLS` + mapa `handlers`). Incluyen, entre otras:
+Definidas de forma modular en `packages/mcp-server/src/tools/` (`*.tools.ts`) y registradas en `src/index.ts`. Incluyen, entre otras:
 
-- **Proyectos:** `list_projects`, `get_project`, `create_project`, `delete_project`, `get_project_stages`, `get_conformance`, `patch_project`, `generate_benchmark`, `phase0_deep_research`, `suggest_brd_tobe_from_dbga`, `set_aem_content`.
+- **Proyectos:** `list_projects`, `get_project`, `create_project` (acepta `specEngineVersion: "V1" | "V2"`), `delete_project`, `get_project_stages`, `get_conformance`, `patch_project`, `generate_benchmark`, `phase0_deep_research`, `suggest_brd_tobe_from_dbga`, `set_aem_content`.
+- **Contratos v2 *just-in-time* (`system-spec.tools.ts`):** `get_entity_contract` (campos, tipos y relaciones de una entidad en `SystemSpecGraph`), `get_endpoint_contract` (método, ruta, auth/RBAC, payloads y errores) y `get_task_context` (entidades, endpoints, pantallas e invariantes acotados a una tarea para minimizar tokens en el agente).
 - **Grupos de proyectos:** `list_project_groups`, `get_project_group`, `create_project_group`, `rename_project_group`, `delete_project_group`, `move_project_to_group`, `move_project_group_to_first` — permisos alineados con la API REST (`admin+` salvo list/get).
 - **Entregables SDD:** `generate_deliverables`, `generate_spec`, `generate_blueprint`, `generate_architecture`, `generate_api_contracts`, `generate_use_cases`, `generate_user_stories`, `generate_logic_flows`, `generate_infra`, `confirm_complexity`, `reassess_complexity`.
 - **IA / análisis:** `start_analysis`, `get_estimation`, `get_mdd_thread`, `get_adrs`, `review_mdd`.

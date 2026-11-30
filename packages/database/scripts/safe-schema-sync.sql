@@ -308,3 +308,14 @@ END $$;
 
 -- 13b. ProjectType.DESIGN_FIRST (20261104100000) — enum value aparte.
 ALTER TYPE "ProjectType" ADD VALUE IF NOT EXISTS 'DESIGN_FIRST';
+
+-- 14. The Forge v2 Fase 1: SpecEngineVersion + Stage.systemSpecGraph (20261129120000).
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'SpecEngineVersion') THEN
+    CREATE TYPE "SpecEngineVersion" AS ENUM ('V1', 'V2');
+  END IF;
+END $$;
+
+ALTER TABLE "Project" ADD COLUMN IF NOT EXISTS "specEngineVersion" "SpecEngineVersion" NOT NULL DEFAULT 'V1';
+ALTER TABLE "Stage" ADD COLUMN IF NOT EXISTS "systemSpecGraph" JSONB;

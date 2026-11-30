@@ -337,6 +337,7 @@ export class ProjectMddPersistService {
       mddContent: finalMdd,
       infraContent: existing.infraContent ?? null,
       status: refreshed?.status ?? result.status,
+      systemSpecGraph: targetStage.systemSpecGraph,
     });
   }
 

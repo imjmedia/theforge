@@ -153,6 +153,7 @@ export interface WorkshopDocNavBuildContext {
   projectType?: ProjectTypeForTabs;
   /** Etapa activa (1 = AS-IS, ≥2 = modificación). */
   legacyStageOrdinal?: number;
+  specEngineVersion?: "V1" | "V2";
   effectiveComplexityForTabs: "LOW" | "MEDIUM" | "HIGH";
   activeLegacyState: { description?: string; codebaseDoc?: string } | null | undefined;
   activeWorkshopStage: { brdContent?: string | null } | null | undefined;
@@ -208,7 +209,7 @@ function agentGovernanceNavItem(ctx: WorkshopDocNavBuildContext): WorkshopDocNav
 export function buildWorkshopDocNavItems(ctx: WorkshopDocNavBuildContext): WorkshopDocNavItem[] {
   const tabPt: ProjectTypeForTabs =
     ctx.projectType ?? (ctx.isLegacyProject ? "LEGACY" : "NEW");
-  const tabOpts = { projectType: tabPt, legacyStageOrdinal: ctx.legacyStageOrdinal };
+  const tabOpts = { projectType: tabPt, legacyStageOrdinal: ctx.legacyStageOrdinal, specEngineVersion: ctx.specEngineVersion };
   const visible = (id: WorkshopDocTab) =>
     isTabVisibleForComplexity(id, ctx.effectiveComplexityForTabs, tabOpts);
   const items: WorkshopDocNavItem[] = [];

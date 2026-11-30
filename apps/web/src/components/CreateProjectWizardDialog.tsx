@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, ChevronDown, FolderGit2, GitBranch, Layers, Loader2, MonitorSmartphone, Plus, Sparkles } from "lucide-react";
-import type { ProjectApproach, ProjectType } from "@theforge/shared-types";
+import type { ProjectApproach, ProjectType, SpecEngineVersion } from "@theforge/shared-types";
 import {
   Button,
   Dialog,
@@ -38,6 +38,7 @@ export interface CreateProjectWizardDialogProps {
     approach?: ProjectApproach,
     uxDesignSource?: string,
     projectType?: ProjectType,
+    specEngineVersion?: SpecEngineVersion,
   ) => Promise<void>;
   onContinueLegacy: (tab: "projects" | "repos") => void;
 }
@@ -97,6 +98,7 @@ export function CreateProjectWizardDialog({
   const [approach, setApproach] = useState<ProjectApproach>("DOMAIN_FIRST");
   const [newProjectOrigin, setNewProjectOrigin] = useState<"NEW" | "DESIGN_FIRST">("NEW");
   const [uxDesignSource, setUxDesignSource] = useState("");
+  const [specEngineVersion, setSpecEngineVersion] = useState<SpecEngineVersion>("V2");
   const [localError, setLocalError] = useState<string | null>(null);
 
   const reset = useCallback(() => {
@@ -106,6 +108,7 @@ export function CreateProjectWizardDialog({
     setApproach("DOMAIN_FIRST");
     setNewProjectOrigin("NEW");
     setUxDesignSource("");
+    setSpecEngineVersion("V2");
     setLocalError(null);
   }, []);
 
@@ -148,6 +151,7 @@ export function CreateProjectWizardDialog({
     setApproach("DOMAIN_FIRST");
     setNewProjectOrigin("NEW");
     setUxDesignSource("");
+    setSpecEngineVersion("V2");
   }, []);
 
   const handleSubmitNew = useCallback(async () => {
@@ -168,6 +172,7 @@ export function CreateProjectWizardDialog({
         approach,
         approach === "UX_FIRST" ? uxDesignSource.trim() || undefined : undefined,
         newProjectOrigin === "DESIGN_FIRST" ? "DESIGN_FIRST" : "NEW",
+        specEngineVersion,
       );
       handleClose();
     } catch (err) {
@@ -181,7 +186,7 @@ export function CreateProjectWizardDialog({
           : msg,
       );
     }
-  }, [name, groupId, approach, uxDesignSource, newProjectOrigin, onCreateNew, handleClose]);
+  }, [name, groupId, approach, uxDesignSource, newProjectOrigin, specEngineVersion, onCreateNew, handleClose]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -305,6 +310,58 @@ export function CreateProjectWizardDialog({
                   </div>
                 </div>
               )}
+
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-[var(--foreground)]">
+                  Motor de especificación
+                </label>
+                <div
+                  className="grid gap-2 sm:grid-cols-2"
+                  role="radiogroup"
+                  aria-label="Motor de especificación"
+                >
+                  {(
+                    [
+                      {
+                        value: "V2",
+                        title: "v2 — Contratos Ejecutables (Recomendado)",
+                        description: "SQL/Prisma + OpenAPI + AGENTS.md compacto",
+                      },
+                      {
+                        value: "V1",
+                        title: "v1 — Clásico (MDD 7 secciones)",
+                        description: "Flujo clásico multi-documento",
+                      },
+                    ] as const
+                  ).map((option) => {
+                    const active = specEngineVersion === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        disabled={loading}
+                        onClick={() => setSpecEngineVersion(option.value)}
+                        className={cn(
+                          "flex flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors",
+                          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
+                          active
+                            ? "border-[var(--primary)] bg-[color-mix(in_oklch,var(--primary)_8%,var(--card))]"
+                            : "border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]/45",
+                        )}
+                      >
+                        <span className="text-xs font-semibold text-[var(--foreground)]">
+                          {option.title}
+                        </span>
+                        <span className="text-[11px] leading-tight text-[var(--foreground-muted)]">
+                          {option.description}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
               {groups.length > 0 ? (
                 <div className="space-y-2">

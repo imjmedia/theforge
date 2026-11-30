@@ -4,6 +4,29 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Added — The Forge v2 (`SpecEngineVersion`)
+
+- **Coexistencia nativa `V1` / `V2` por proyecto (`20261129120000_spec_engine_v2`):**
+  - Enum `SpecEngineVersion` (`V1`, `V2`) en `Project` (`@default(V1)` en Prisma; `resolveDefaultSpecEngineVersion` asigna `"V2"` por defecto a proyectos `NEW` y `DESIGN_FIRST` y `"V1"` a `LEGACY`) y columna `Stage.systemSpecGraph Json?` (`packages/database/schema.prisma`, `packages/shared-types/src/project.ts`).
+  - Selector de versión de motor en `CreateProjectWizardDialog.tsx`, badge `v2`/`v1` en `ProjectFolderTile.tsx` y `WorkshopHeaderBar.tsx`/`WorkshopView.tsx`, y filtrado de navegación/pestañas en `complexityTabs.ts`, `workshopDocNav.ts` y `DashboardSidebar.tsx`.
+- **`SystemSpecGraph` y compiladores deterministas (`packages/shared-types/src/system-spec/`):**
+  - Esquema Zod `systemSpecGraphSchema` + `validateSystemSpecGraph`.
+  - Compiladores deterministas adaptativos al ORM (`compileDataContract`: `schema.prisma` para Prisma y `schema.sql` PostgreSQL DDL para Drizzle/TypeORM/otros), OpenAPI 3.1 (`compileSystemSpecToOpenApi`), Mermaid ER (`compileSystemSpecToMermaidEr`), `SPEC.md` y MDD compatible §1–§7 (`compileSystemSpecToSpecMd`, `compileSystemSpecToMdd7Sections`), `.env.example`/`docker-compose.yml` (`compile-infra-files.ts`), `AGENTS.md` compacto ≤ 60 líneas (`compile-agents-md.ts`) y `compileSystemSpecBundle`.
+- **Pipeline LangGraph de 4 nodos `mdd-graph-v2` (`apps/api/src/modules/ai-analysis/`):**
+  - `graph/mdd-graph-v2.ts` (`clarifier` → `architect_structured` → `deterministic_compiler` → `domain_auditor`) y prompts compactos en `prompts/v2/`, enrutado nativo desde `ai-analysis.service.ts` y soporte `--engine=v1|v2|both` en `mdd-eval`.
+- **Semáforo y drivers de costo v2:** `evaluateSystemSpecSemaphore` (`packages/shared-types/src/semaphore/evaluate-system-spec.ts`) y `countCostDriversFromSystemSpec` (`packages/business-rules/src/cost-drivers.ts`) integrados en `StageSemaphoreSyncService` y `ProjectEstimationRecalcService`.
+- **Cascada v2, vista comercial unificada y handoff híbrido:**
+  - `DELIVERABLE_WAVES_V2_BY_COMPLEXITY`, `V2_COMMERCIAL_HUMAN_VIEWS` (`brd`, vista unificada `use_cases_user_stories` vía `compileUnifiedUseCasesAndStoriesMarkdown`, `ux_ui_guide`, `aem`) en `packages/shared-types/src/deliverables-matrix.ts`.
+  - Perfil `HandoffProfileEnum` (`minimal-executable` vs `legacy-full`) en `GET /projects/:id/export/repo-handoff?profile=` (`minimal-handoff.util.ts`) y selector en `LlevarAlRepoWizardDialog.tsx`.
+- **MCP *just-in-time* (`packages/mcp-server/src/tools/system-spec.tools.ts`):** herramientas `get_entity_contract`, `get_endpoint_contract` y `get_task_context`, más soporte de `specEngineVersion` en `create_project`.
+- **Documentación v2 y reorganización de `docs/`:**
+  - Nueva suite en `docs/v2/` (`README.md`, `ARQUITECTURA-V2.md`, `ENTREGABLES-Y-HANDOFF-V2.md`, `GUIA-USO-V2.md`), actualización de `docs/README.md`, `docs/THEFORGE-DOC-CONSUMPTION-GUIDE.md` y todo `docs/notebooklm/` (sincronizado en NotebookLM «The Forge - by Kreo»).
+  - Archivo histórico de documentación obsoleta v1 en `docs/historia/v1/`.
+
+### Removed
+
+- Eliminado `apps/api/src/modules/ai-analysis/nodes/mdd-llm-formatter.node.ts` (reemplazado por compilación determinista en v2).
+
 ### Fixed
 
 - **Regeneración de entregables (GhostDoc: Flujos, API Contracts e Infra dañados tras «Corregir auto/LLM» + regenerar):** los documentos quedaban con la cabecera de fechas conteniendo el cuerpo, changelog duplicado, secciones «Contratos API (MDD §4)» repetidas con tablas vacías y YAML de Infra roto. Causas corregidas:

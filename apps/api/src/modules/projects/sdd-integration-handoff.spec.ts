@@ -5,8 +5,11 @@ import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import { serializeAgentGovernanceScaffold } from "../ai/utils/agent-governance.util.js";
 import { appendArchitectureDecisionToScaffold, buildArchitectureDecisionFromSddConflict } from "../documentation-gap/architecture-decision.util.js";
+import { runWithRequestUserAsync } from "../../common/request-user.store.js";
+import { SddIntegrationService } from "./sdd-integration.service.js";
 import {
   analyzeAgentGovernanceSlice,
+  buildMinimalRepoHandoffExport,
   buildProjectDeliverableExportInput,
   buildSpecKitFilesForProject,
   buildUnifiedHandoff,
@@ -445,5 +448,156 @@ rounded:
     const deliverables = buildProjectDeliverableExportInput(project as never, project.stages[0] as never);
     const enriched = enrichSpecKitFilesForHandoff([], deliverables, files);
     assert.ok(enriched.some((f) => f.path === "openapi.yaml"));
+  });
+
+  it("buildMinimalRepoHandoffExport produce AGENTS.md (<= 60 líneas), SPEC.md, contrato ORM y sin docs/sdd/ ni PROGRESO.md", () => {
+    const prismaProject = {
+      ...baseProject,
+      specEngineVersion: "V2" as const,
+      stages: [
+        {
+          ...baseProject.stages[0],
+          mddContent:
+            "# Demo App\n\n## 2. Stack\nNestJS + Prisma + PostgreSQL\n\n## 3. Modelo de Datos\n```prisma\nmodel User {\n  id String @id @default(uuid())\n}\n```\n",
+        },
+      ],
+    };
+    const prismaFiles = buildMinimalRepoHandoffExport(
+      prismaProject as never,
+      prismaProject.stages[0] as never,
+    );
+    const prismaPaths = prismaFiles.map((f) => f.path);
+    const agents = prismaFiles.find((f) => f.path === "AGENTS.md");
+    assert.ok(agents, "Debe incluir AGENTS.md");
+    assert.ok(
+      agents!.content.trimEnd().split("\n").length <= 60,
+      "AGENTS.md debe tener <= 60 líneas",
+    );
+    assert.ok(prismaPaths.includes("SPEC.md"));
+    assert.ok(prismaPaths.includes("contracts/schema.prisma"));
+    assert.ok(prismaPaths.includes("TASKS.md"));
+    assert.ok(prismaPaths.includes(".theforge-project.json"));
+    assert.ok(!prismaPaths.some((p) => p.startsWith("docs/sdd/")));
+    assert.ok(!prismaPaths.some((p) => p.endsWith("PROGRESO.md")));
+
+    const sqlProject = {
+      ...baseProject,
+      specEngineVersion: "V2" as const,
+      stages: [
+        {
+          ...baseProject.stages[0],
+          mddContent:
+            "# Demo App\n\n## 2. Stack\nFastify + TypeORM + PostgreSQL\n\n## 3. Modelo de Datos\n```sql\nCREATE TABLE users (id UUID PRIMARY KEY);\n```\n",
+        },
+      ],
+    };
+    const sqlFiles = buildMinimalRepoHandoffExport(
+      sqlProject as never,
+      sqlProject.stages[0] as never,
+    );
+    const sqlPaths = sqlFiles.map((f) => f.path);
+    assert.ok(sqlPaths.includes("contracts/schema.sql"));
+    assert.ok(!sqlPaths.includes("contracts/schema.prisma"));
+    assert.ok(!sqlPaths.some((p) => p.startsWith("docs/sdd/")));
+    assert.ok(!sqlPaths.some((p) => p.endsWith("PROGRESO.md")));
+  });
+
+  it("buildMinimalRepoHandoffExport en DESIGN_FIRST conserva openapi/MSW y excluye docs/sdd/", () => {
+    const pagFixture = join(
+      dirname(fileURLToPath(import.meta.url)),
+      "../../../../../packages/shared-types/src/design-first/__fixtures__/three-screens.pag.json",
+    );
+    const pag = JSON.parse(readFileSync(pagFixture, "utf8"));
+    const designProject = {
+      ...baseProject,
+      projectType: "DESIGN_FIRST" as const,
+      specEngineVersion: "V2" as const,
+      stages: [
+        {
+          ...baseProject.stages[0],
+          designSpec: {
+            schemaVersion: 1,
+            entities: [],
+            screens: [],
+            navigation: [],
+            dataNeeds: [],
+          },
+          architectureGraph: pag,
+        },
+      ],
+    };
+    const files = buildMinimalRepoHandoffExport(
+      designProject as never,
+      designProject.stages[0] as never,
+    );
+    const paths = files.map((f) => f.path);
+    assert.ok(paths.includes("AGENTS.md"));
+    assert.ok(paths.includes("contracts/openapi.yaml"));
+    assert.ok(paths.includes("mocks/handlers.ts"));
+    assert.ok(!paths.some((p) => p.startsWith("docs/sdd/")));
+    assert.ok(!paths.some((p) => p.endsWith("PROGRESO.md")));
+  });
+
+  it("getRepoHandoffExport respeta specEngineVersion (V2 minimal-executable vs V1 legacy-full) y override requestedProfile", async () => {
+    let activeProject: Record<string, unknown> = { ...baseProject, specEngineVersion: "V2" };
+    let updateCalls = 0;
+
+    const prismaMock = {
+      project: {
+        findFirst: async () => activeProject,
+        update: async () => {
+          updateCalls += 1;
+          return activeProject;
+        },
+      },
+    };
+
+    const service = new SddIntegrationService(
+      prismaMock as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    const prevGate = process.env.REQUIRE_DOC_ACCURACY_90;
+    process.env.REQUIRE_DOC_ACCURACY_90 = "false";
+    try {
+      await runWithRequestUserAsync("u1", async () => {
+        // V2 por defecto -> minimal-executable, sin gobernanza
+        const v2Default = await service.getRepoHandoffExport("proj-1");
+        assert.equal(v2Default.handoffProfile, "minimal-executable");
+        assert.equal(v2Default.agentGovernance.present, false);
+        assert.deepEqual(v2Default.agentGovernance.files, []);
+        assert.ok(v2Default.specKitFiles.some((f) => f.path === "AGENTS.md"));
+        assert.ok(!v2Default.specKitFiles.some((f) => f.path.startsWith("docs/sdd/")));
+        assert.equal(updateCalls, 0);
+
+        // V2 con override explícito legacy-full
+        const v2Override = await service.getRepoHandoffExport("proj-1", "legacy-full");
+        assert.equal(v2Override.handoffProfile, "legacy-full");
+        assert.equal(v2Override.agentGovernance.present, true);
+        assert.ok(v2Override.specKitFiles.some((f) => f.path === "docs/sdd/mdd.md"));
+
+        // V1 por defecto -> legacy-full, con gobernanza
+        activeProject = { ...baseProject, specEngineVersion: "V1" };
+        const v1Default = await service.getRepoHandoffExport("proj-1");
+        assert.equal(v1Default.handoffProfile, "legacy-full");
+        assert.equal(v1Default.agentGovernance.present, true);
+        assert.ok(v1Default.specKitFiles.some((f) => f.path === "docs/sdd/mdd.md"));
+
+        // V1 con override explícito minimal-executable
+        const v1Override = await service.getRepoHandoffExport("proj-1", "minimal-executable");
+        assert.equal(v1Override.handoffProfile, "minimal-executable");
+        assert.equal(v1Override.agentGovernance.present, false);
+        assert.deepEqual(v1Override.agentGovernance.files, []);
+        assert.ok(!v1Override.specKitFiles.some((f) => f.path.startsWith("docs/sdd/")));
+      });
+    } finally {
+      if (prevGate === undefined) {
+        delete process.env.REQUIRE_DOC_ACCURACY_90;
+      } else {
+        process.env.REQUIRE_DOC_ACCURACY_90 = prevGate;
+      }
+    }
   });
 });

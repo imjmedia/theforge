@@ -237,6 +237,23 @@ export function WorkshopHeaderBar({
               </span>
               );
             })() : null}
+            {project?.specEngineVersion ? (
+              <span
+                className={cn(
+                  "shrink-0 rounded border px-2 py-0.5 text-xs font-semibold tracking-tight",
+                  project.specEngineVersion === "V2"
+                    ? "border-sky-500/40 bg-sky-500/10 text-sky-400"
+                    : "border-[var(--border)] bg-[var(--muted)] text-[var(--muted-foreground)]",
+                )}
+                title={
+                  project.specEngineVersion === "V2"
+                    ? "Motor v2 — Contratos Ejecutables"
+                    : "Motor v1 — Clásico (MDD 7 secciones)"
+                }
+              >
+                {project.specEngineVersion === "V2" ? "v2" : "v1"}
+              </span>
+            ) : null}
             <span
               role="status"
               aria-live="polite"

@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { Status } from "@theforge/database";
-import { countCostDrivers } from "@theforge/business-rules";
+import { countCostDrivers, countCostDriversFromSystemSpec } from "@theforge/business-rules";
+import { systemSpecGraphSchema } from "@theforge/shared-types";
 import { PrismaService } from "../../prisma/prisma.service.js";
 import { CostCalculatorService, parseInfraFixedHours } from "../engine/cost-calculator.service.js";
 import { extractTechnicalMetadataTags } from "../engine/mdd-markdown-parser.js";
@@ -29,19 +30,36 @@ export class ProjectEstimationRecalcService {
       status: Status;
       /** Task count post-consolidación — evita heredar horas de generación parcial. */
       consolidatedTaskCount?: number | null;
+      /** SSOT tipado v2: si es válido, calcula drivers y metadata sin regex de Markdown. */
+      systemSpecGraph?: unknown;
     },
   ): Promise<void> {
-    const { mddContent, infraContent, status, consolidatedTaskCount } = params;
-    if (mddContent == null) return;
+    const { mddContent, infraContent, status, consolidatedTaskCount, systemSpecGraph } = params;
+    const parsedSystemSpec =
+      systemSpecGraph != null ? systemSpecGraphSchema.safeParse(systemSpecGraph) : null;
 
-    let { entityCount, screenCount, extraEndpointCount } = countCostDrivers(mddContent);
+    let entityCount: number;
+    let screenCount: number;
+    let extraEndpointCount: number;
+    let metadataTags: string[];
+
+    if (parsedSystemSpec?.success) {
+      ({ entityCount, screenCount, extraEndpointCount } = countCostDriversFromSystemSpec(
+        parsedSystemSpec.data,
+      ));
+      metadataTags = [...parsedSystemSpec.data.technicalMetadata];
+    } else {
+      if (mddContent == null) return;
+      ({ entityCount, screenCount, extraEndpointCount } = countCostDrivers(mddContent));
+      metadataTags = extractTechnicalMetadataTags(mddContent);
+    }
+
     if (consolidatedTaskCount != null && consolidatedTaskCount > 0) {
       const floorFromTasks = Math.ceil(consolidatedTaskCount / 4);
       entityCount = Math.max(entityCount, floorFromTasks);
       const frontendFloor = Math.ceil(consolidatedTaskCount / 8);
       screenCount = Math.max(screenCount, frontendFloor);
     }
-    const metadataTags = extractTechnicalMetadataTags(mddContent);
     const infraFixedHours = parseInfraFixedHours(infraContent);
 
     const { totalHours, totalMxn, teamStructure } = this.costCalculator.calculate({

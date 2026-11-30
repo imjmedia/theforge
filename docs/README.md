@@ -1,38 +1,42 @@
-# docs
+# Documentación de The Forge
 
-Punto de entrada para humanos y agentes. **Arquitectura y producto (NotebookLM):** carpeta **[notebooklm/](notebooklm/README.md)** — ahí vive el índice principal, SDD, MCP, despliegue y planes vigentes.
+Índice central de la documentación técnica, operativa y de arquitectura de **The Forge** (actualizado para **The Forge v2**).
 
-## Enlaces rápidos
+## The Forge v2 (Documentación Principal)
 
-| Necesitas… | Documento |
-|------------|-------------|
-| Release v1 — generación v2, Excalidraw híbrido, formateador Markdown | [THE-FORGE-V1-RELEASE.md](THE-FORGE-V1-RELEASE.md) |
-| Comparativa spec-kit vs The Forge (SDD, gaps, alineación) | [speckit-vs-theforge.md](speckit-vs-theforge.md) |
-| Agente IA implementando desde docs TheForge | [THEFORGE-DOC-CONSUMPTION-GUIDE.md](THEFORGE-DOC-CONSUMPTION-GUIDE.md) |
-| MCP gráfico (componentes UI, Kreo, Pantallas) | [MCP_GRAFICO.md](MCP_GRAFICO.md) |
-| Visión técnica única (flujo, semáforo, costos, Docker) | [notebooklm/THEFORGE-INDEX.md](notebooklm/THEFORGE-INDEX.md) |
-| Etapas `Stage`, API aplanada, Falkor | [notebooklm/STAGE-SDD.md](notebooklm/STAGE-SDD.md) |
-| Legacy etapa 1 AS-IS (MDD Inicial → MDD) | [notebooklm/LEGACY-FLOW-AS-IS-MDD.md](notebooklm/LEGACY-FLOW-AS-IS-MDD.md) |
-| Integración legacy ↔ nuevo (guía de usuario) | [notebooklm/LEGACY-NEW-INTEGRATION-GUIDE.md](notebooklm/LEGACY-NEW-INTEGRATION-GUIDE.md) |
-| Planes de implementación (índice) | [plans/README.md](plans/README.md) |
-| Cliente HTTP The Forge ↔ MCP AriadneSpecs | [notebooklm/integracion-theforge/README.md](notebooklm/integracion-theforge/README.md) |
-| Despliegue Coolify (override compose) | [DEPLOY-COOLIFY.md](DEPLOY-COOLIFY.md) |
-| Migración env → Ajustes → Sistema (Dokploy v1.3.0+) | [DOKPLOY-MIGRACION-CONFIG-SISTEMA.md](DOKPLOY-MIGRACION-CONFIG-SISTEMA.md) |
-| Seguridad: auditoría de aplicación, secretos e infra (ID-101 a ID-125) | [seguridad/auditoria-2026-11-02-app-infra.md](seguridad/auditoria-2026-11-02-app-infra.md) |
-| Seguridad: revisión del lote 1, veredicto por ID | [seguridad/auditoria-2026-11-02-lote1.md](seguridad/auditoria-2026-11-02-lote1.md) |
-| Lote 1 de seguridad: pasos operativos antes del deploy y pendientes | [handoffs/2026-11-02-seguridad-lote1-handoff.md](handoffs/2026-11-02-seguridad-lote1-handoff.md) |
-| Auditoría global 2026-11-02 | [handoffs/2026-11-02-auditoria-global.md](handoffs/2026-11-02-auditoria-global.md) |
-| Calidad del MDD, lote 2: pasos antes del deploy, contratos nuevos y deuda | [handoffs/2026-11-03-calidad-mdd-lote2-handoff.md](handoffs/2026-11-03-calidad-mdd-lote2-handoff.md) |
-| Decisiones de arquitectura (ADR) | [adr/0001-autorizacion-por-proyecto.md](adr/0001-autorizacion-por-proyecto.md) |
-| ADR 0002: reparar Mermaid solo si el parser rechaza el original | [adr/0002-reparacion-mermaid-solo-si-el-parser-rechaza.md](adr/0002-reparacion-mermaid-solo-si-el-parser-rechaza.md) |
-| ADR 0003: lease por hilo MDD que falla cerrado | [adr/0003-lease-por-hilo-falla-cerrado.md](adr/0003-lease-por-hilo-falla-cerrado.md) |
-| ADR 0004: fencing token en las escrituras del MDD | [adr/0004-fencing-token-escrituras-mdd.md](adr/0004-fencing-token-escrituras-mdd.md) |
-| Histórico / roadmaps no prioritarios | [archive/README.md](archive/README.md) |
+| Documento | Descripción |
+|-----------|-------------|
+| [Suite v2 — Índice](v2/README.md) | Punto de entrada de la arquitectura v2 (`SystemSpecGraph`, coexistencia `V1`/`V2`, entrega híbrida). |
+| [Arquitectura v2](v2/ARQUITECTURA-V2.md) | Coexistencia `SpecEngineVersion`, `SystemSpecGraph`, compiladores deterministas (`Prisma` / `SQL DDL`, OpenAPI, Mermaid ER, `SPEC.md`, `AGENTS.md`), grafo `mdd-graph-v2`, semáforo y drivers MXN. |
+| [Entregables y Handoff v2](v2/ENTREGABLES-Y-HANDOFF-V2.md) | Oleadas v2, vistas comerciales bajo demanda (`BRD`, `Casos de Uso + Historias de Usuario`, `Guía UX/UI`, `AEM`), perfil `minimal-executable` y MCP *just-in-time*. |
+| [Guía de Uso v2](v2/GUIA-USO-V2.md) | Creación de proyectos `V2`/`V1`, navegación en Workshop/Sidebar, exportación al repo y evaluación A/B (`mdd-eval`). |
+| [Plan de Reingeniería y Evaluación 2026-11](reingenier%C3%ADa/evaluacion-modelos-frontera-y-plan-reingenieria-2026-11.md) | Documento rector de evaluación de modelos frontera, auditoría forense y decisiones aprobadas (D1–D5). |
 
-## Raíz del monorepo (no están en `docs/`)
+---
 
-- `blueprint.md`, `mdd.md` — especificación de producto viva. Actualizadas a v2.0 (mayo 2026).
+## Guías de Consumo, MCP y Flujos Vigentes
 
-## Limpieza reciente (2026-04)
+| Documento | Descripción |
+|-----------|-------------|
+| [Guía de consumo en el repo](THEFORGE-DOC-CONSUMPTION-GUIDE.md) | Cómo los agentes de código deben leer los entregables exportados (v2 híbrido y v1 legacy). *(Leído en runtime por la API).* |
+| [MCP Gráfico (UI)](MCP_GRAFICO.md) | Conexión a design systems externos para enriquecer pantallas y componentes UI. |
+| [Modelos por Proveedor IA](MODELOS-PROVEEDOR-IA.md) | Configuración de modelos por fase en Ajustes → Proveedores de IA. |
+| [NotebookLM / Guías SDD y Legacy](notebooklm/README.md) | Guías de taller (`STAGE-SDD.md`, `ENTREGABLES-SDD-VALIDACION.md`, `DESIGN-FIRST.md`, `LEGACY-*`, `THEFORGE-MCP*`, `integracion-theforge/`). |
+| [Contrato de hidratación Ariadne → Tasks](contracts/theforge-tasks-hydration-from-ariadne-v1.md) | Contrato de hidratación de `tasks` desde el parity pack de Ariadne. |
 
-Se **eliminaron** planes ya cubiertos por el código o duplicados: post-mortem §3 implementado, notas sueltas Ariadne+Forge, plan de etapas Workshop desactualizado, plan web TheForge-Web (la integración vive en `apps/api` + `apps/web`). El detalle operativo sigue en **notebooklm** e **archive**.
+---
+
+## Arquitectura, Plugins, Operación y Seguridad
+
+| Área | Documentos |
+|------|------------|
+| **ADRs** | [0001](adr/0001-autorizacion-por-proyecto.md) · [0002](adr/0002-reparacion-mermaid-solo-si-el-parser-rechaza.md) · [0003](adr/0003-lease-por-hilo-falla-cerrado.md) · [0004](adr/0004-fencing-token-escrituras-mdd.md) · [0005](adr/0005-mdd-compilado-desde-pantallas.md) · [0006](adr/0006-architecture-graph-separado.md) · [0007](adr/0007-nucleo-unico-semaforo-mdd.md) |
+| **Plugins y Licencias** | [PLUGINS.md](PLUGINS.md) · [ARCHITECTURE_PLUGINS.md](ARCHITECTURE_PLUGINS.md) · [PLUGINS-PACKAGING.md](PLUGINS-PACKAGING.md) · [PLUGINS_PROVISIONING_DBGA.md](PLUGINS_PROVISIONING_DBGA.md) · [LICENSE_PORTAL_SPEC.md](LICENSE_PORTAL_SPEC.md) |
+| **Despliegue y Operación** | [DEPLOY-COOLIFY.md](DEPLOY-COOLIFY.md) · [DOKPLOY-MIGRACION-CONFIG-SISTEMA.md](DOKPLOY-MIGRACION-CONFIG-SISTEMA.md) · [DEPLOY-DOCKER-NETWORK-POOLS.md](notebooklm/DEPLOY-DOCKER-NETWORK-POOLS.md) · [CONVERGE-WEBHOOK-CI-GUIDE.md](notebooklm/CONVERGE-WEBHOOK-CI-GUIDE.md) |
+| **Auditorías y Handoffs (2026-11)** | [handoffs/](handoffs/) · [seguridad/](seguridad/) · [JSDOC.md](JSDOC.md) |
+
+---
+
+## Archivo Histórico (Era v1)
+
+Toda la documentación obsoleta, planes ya ejecutados, RFCs superados y notas de exploración de **The Forge v1** fueron movidos a [`historia/v1/`](historia/v1/README.md).

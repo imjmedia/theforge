@@ -4,7 +4,7 @@
 import type { DragEvent } from "react";
 import { Check, GitBranch, Heart, Loader2, MonitorSmartphone, Pencil, Palette, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { ProjectType } from "@theforge/shared-types";
+import type { ProjectType, SpecEngineVersion } from "@theforge/shared-types";
 import { getProjectModeBadge } from "@/utils/project-mode-labels";
 
 export type ProjectFolderStatus = "ROJO" | "AMARILLO" | "VERDE";
@@ -16,6 +16,7 @@ export interface ProjectFolderTileProps {
   precisionScore: number;
   approach?: "DOMAIN_FIRST" | "UX_FIRST";
   projectType?: ProjectType;
+  specEngineVersion?: SpecEngineVersion;
   visibility?: "PRIVATE" | "SHARED";
   selected: boolean;
   selectable: boolean;
@@ -129,6 +130,7 @@ export function ProjectFolderTile({
   precisionScore,
   approach,
   projectType,
+  specEngineVersion,
   visibility,
   selected,
   selectable,
@@ -309,6 +311,23 @@ export function ProjectFolderTile({
               >
                 <span className={cn("h-2.5 w-2.5 rounded-full", statusDotClass[status])} />
               </span>
+              {specEngineVersion ? (
+                <span
+                  className={cn(
+                    "flex h-6 items-center justify-center rounded-full border-2 border-[var(--background)] px-1.5 text-[10px] font-bold tracking-tight shadow-md ring-1 ring-black/10",
+                    specEngineVersion === "V2"
+                      ? "bg-sky-600 text-white"
+                      : "bg-[var(--card)] text-[var(--muted-foreground)]",
+                  )}
+                  title={
+                    specEngineVersion === "V2"
+                      ? "Motor v2 — Contratos Ejecutables"
+                      : "Motor v1 — Clásico (MDD 7 secciones)"
+                  }
+                >
+                  {specEngineVersion === "V2" ? "v2" : "v1"}
+                </span>
+              ) : null}
             </div>
           </div>
         </div>

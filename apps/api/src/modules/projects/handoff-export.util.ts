@@ -36,15 +36,19 @@ import { enrichGovernanceScaffoldForHandoff } from "./governance-handoff-bootstr
 import {
   AGENT_GOVERNANCE_TEMPLATE_VERSION,
   buildBranchPolicyExportFile,
+  buildMinimalExecutableHandoffFiles,
   buildSpecKitBundleFiles,
   buildTheforgeDocConsumptionGuide,
+  compileSystemSpecBundle,
   formatDocumentMarkdown,
   GOVERNANCE_DOCS_PREFIX,
+  projectArchitectureGraphSchema,
   ROOT_THEFORGE_DOC_CONSUMPTION_GUIDE,
   parseAgentGovernanceScaffold,
   resolveDocumentPathMap,
   specKitFeatureDir,
   splitPantallasAndUiProject,
+  systemSpecGraphSchema,
   type AgentGovernanceScaffold,
   type ComplexityLevel,
   type DocumentPathEntry,
@@ -204,6 +208,108 @@ export function designFirstRepoHandoffFiles(
 ): SpecKitBundleFile[] {
   if (!isDesignFirst(project.projectType)) return [];
   return buildDesignFirstHandoffArtifactsFromStage(stage);
+}
+
+/**
+ * Handoff híbrido minimalista ejecutable (The Forge v2):
+ * sin espejos `docs/sdd/` ni `PROGRESO.md`, sin gobernanza LLM.
+ */
+export function buildMinimalRepoHandoffExport(
+  project: ProjectWithStages,
+  stage: Stage | null | undefined,
+): SpecKitBundleFile[] {
+  const deliverables = buildProjectDeliverableExportInput(project, stage);
+  const tasksSsot = resolveProjectTasksSsot({
+    tasksContent: deliverables.tasksMarkdown ?? project.tasksContent,
+    tasksJson: project.tasksJson,
+    stageTasksJson: stage?.tasksJson,
+  });
+
+  const parsedPag = stage?.architectureGraph
+    ? projectArchitectureGraphSchema.safeParse(stage.architectureGraph)
+    : null;
+  const architectureGraph = parsedPag?.success ? parsedPag.data : null;
+
+  const extraFiles: SpecKitBundleFile[] = [
+    ...designFirstRepoHandoffFiles(project, stage).filter((f) => !f.path.startsWith("docs/sdd/")),
+    ...listArchitectureDecisionFiles(project.agentGovernanceContent).map((f) => ({
+      path: f.path,
+      content: f.content,
+    })),
+    theforgeProjectJsonSpecKitFile(project),
+  ];
+
+  const parsedSystemSpec = stage?.systemSpecGraph
+    ? systemSpecGraphSchema.safeParse(stage.systemSpecGraph)
+    : null;
+  if (parsedSystemSpec?.success) {
+    const systemSpecExtraFiles: SpecKitBundleFile[] = [];
+
+    const uiRaw = (deliverables.uiScreensMarkdown ?? "").trim();
+    if (uiRaw) {
+      const { pantallas, uiProjectJson } = splitPantallasAndUiProject(uiRaw);
+      if ((pantallas || uiRaw).trim()) {
+        systemSpecExtraFiles.push({
+          path: "design/pantallas.md",
+          content: `${(pantallas || uiRaw).trim()}\n`,
+        });
+      }
+      if (uiProjectJson?.trim()) {
+        systemSpecExtraFiles.push({
+          path: "design/ui-project.json",
+          content: `${uiProjectJson.trim()}\n`,
+        });
+      }
+    }
+
+    const tasksMd = (tasksSsot.markdown ?? deliverables.tasksMarkdown ?? "").trim();
+    if (tasksMd) {
+      systemSpecExtraFiles.push({
+        path: "TASKS.md",
+        content: `${tasksMd}\n`,
+      });
+    }
+    if (tasksSsot.hasTasksJson && tasksSsot.tasksJson) {
+      systemSpecExtraFiles.push({
+        path: "tasks.json",
+        content: `${JSON.stringify(tasksSsot.tasksJson, null, 2)}\n`,
+      });
+    }
+
+    for (const file of extraFiles) {
+      const normalizedPath = file.path.startsWith("docs/sdd/decisions/")
+        ? file.path.replace(/^docs\/sdd\//, "")
+        : file.path;
+      if (
+        !normalizedPath ||
+        normalizedPath === "AGENTS.md" ||
+        normalizedPath.startsWith("docs/sdd/") ||
+        normalizedPath === "docs/sdd" ||
+        normalizedPath.endsWith("PROGRESO.md")
+      ) {
+        continue;
+      }
+      systemSpecExtraFiles.push({ path: normalizedPath, content: file.content });
+    }
+
+    return compileSystemSpecBundle(parsedSystemSpec.data, {
+      extraFiles: systemSpecExtraFiles,
+    }).files;
+  }
+
+  return buildMinimalExecutableHandoffFiles({
+    projectName: project.name,
+    mddContent: deliverables.mddMarkdown,
+    specContent: deliverables.specMarkdown,
+    architectureContent: deliverables.architectureMarkdown,
+    apiContractsContent: deliverables.apiContractsMarkdown,
+    infraContent: deliverables.infraMarkdown,
+    tasksContent: tasksSsot.markdown ?? deliverables.tasksMarkdown,
+    tasksJson: stage?.tasksJson ?? project.tasksJson,
+    uiScreensContent: deliverables.uiScreensMarkdown,
+    architectureGraph,
+    extraFiles,
+  });
 }
 
 /**
