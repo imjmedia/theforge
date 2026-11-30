@@ -150,6 +150,9 @@ const railControlActiveClass = (extra?: string) =>
 const STEP_REQUIRED_BADGE_CLASS =
   "h-4 shrink-0 border-[color-mix(in_oklch,var(--primary)_40%,var(--border))] bg-[color-mix(in_oklch,var(--primary)_12%,var(--sidebar))] px-1 py-0 text-[9px] font-semibold uppercase leading-none tracking-wide text-[var(--primary)]";
 
+const STEP_OPTIONAL_BADGE_CLASS =
+  "h-4 shrink-0 border-[var(--border)] bg-transparent px-1 py-0 text-[9px] font-medium uppercase leading-none tracking-wide text-[var(--muted-foreground)]";
+
 /** Solid success badge on workshop step icons (rail + expanded). */
 const STEP_DONE_BADGE_CLASS =
   "fill-[color-mix(in_oklch,var(--success)_92%,transparent)] text-[var(--sidebar)] stroke-[var(--sidebar)]";
@@ -906,7 +909,7 @@ export function DashboardSidebar({
                             const done = workshopTabDocHasContent(item.id, item.content);
                             const Icon = item.Icon;
                             const isCurrent = activeDocPanel === item.id;
-                            const mandatorySuffix = item.required ? " · Obligatorio" : "";
+                            const mandatorySuffix = item.required ? " · Obligatorio" : item.optional ? " · Opcional" : "";
                             return (
                               <li
                                 key={item.id}
@@ -998,6 +1001,15 @@ export function DashboardSidebar({
                                             title="Obligatorio para generar los demás documentos"
                                           >
                                             Oblig.
+                                          </Badge>
+                                        ) : null}
+                                        {item.optional ? (
+                                          <Badge
+                                            variant="outline"
+                                            className={STEP_OPTIONAL_BADGE_CLASS}
+                                            title="Opcional: vista bajo demanda, no forma parte de la generación automática"
+                                          >
+                                            Opcional
                                           </Badge>
                                         ) : null}
                                         {done ? (
