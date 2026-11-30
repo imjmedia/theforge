@@ -56,3 +56,15 @@ Para evitar que los agentes de código carguen megabytes de Markdown al contexto
 | `get_entity_contract` | Devuelve el contrato exacto de una entidad específica (campos, tipos, relaciones, restricciones). |
 | `get_endpoint_contract` | Devuelve el contrato de un endpoint específico (método, ruta, auth/RBAC, request, response, errores). |
 | `get_task_context` | Devuelve únicamente las entidades, endpoints, pantallas e invariantes relevantes para una tarea (`taskId`), reduciendo tokens de entrada en implementación. |
+| `get_spec_engine_migration_preview` | Solo lectura: vista previa de la migración V1 → V2 de un proyecto (`projectId`; llama a `GET /projects/:id/spec-engine/migration-preview`). No invoca LLM; aplicar y revertir la migración no se exponen por MCP. |
+
+---
+
+## 5. Pestañas compiladas y endpoint `GET /projects/:id/spec-engine/compiled`
+
+En proyectos V2 no LEGACY, los paneles **Contratos**, **Infra (compilada)** y **AGENTS.md** del taller muestran documentos compilados de solo lectura (con copiar/descargar) en lugar de texto editable.
+
+- **Endpoint:** `GET /projects/:id/spec-engine/compiled` (`read`, sin LLM). Compila con `compileSystemSpecBundle` el `systemSpecGraph` de la etapa primaria y responde `engine: "V2"`, `hash` (sha256 determinista), `openapi`, `dataContract` (`schema.prisma` o `schema.sql`, o `null`), `agentsMd`, `infra { envExample, dockerCompose }`, `specMd` y `mddMd`.
+- **Errores:** 404 si no hay proyecto o etapa; 422 `NOT_V2` (proyecto V1); 422 `NO_SYSTEM_SPEC_GRAPH` (etapa sin grafo válido).
+- **Paneles:** Contratos = `openapi.yaml` + contrato de datos; Infra = `.env.example` + `docker-compose.yml`; AGENTS.md = `agentsMd`. Implementación: `useCompiledSpec`, `V2CompiledDocPanel` y `compiledSpecDocs.ts`.
+- **Saneamiento de infra:** `compile-infra-files.ts` sanea nombre e imagen de servicio, claves de env y descripciones/valores (una sola línea) para que un salto de línea no inyecte claves YAML ni variables; el esquema zod de `infra` valida esos campos con regex.

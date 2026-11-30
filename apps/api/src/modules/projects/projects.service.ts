@@ -31,6 +31,7 @@ import { ProjectSddReconcileService } from "./project-sdd-reconcile.service.js";
 import { ProjectLifecycleService } from "./project-lifecycle.service.js";
 import { summarizePluginDataPresence, toApiProject } from "./project-api.util.js";
 import { toApiProjectListItem } from "./project-list-item.util.js";
+import { getActiveSpecEngineMigration } from "./spec-engine-migration.guard.js";
 
 @Injectable()
 export class ProjectsService implements IOrchestratorProjectsPort {
@@ -95,6 +96,7 @@ export class ProjectsService implements IOrchestratorProjectsPort {
         complexity: true,
         complexityPending: true,
         projectType: true,
+        specEngineVersion: true,
         theforgeProjectId: true,
         hasUxTeam: true,
         linkedLegacyProjectId: true,
@@ -156,8 +158,11 @@ export class ProjectsService implements IOrchestratorProjectsPort {
       where: { userId_projectId: { userId, projectId: id } },
     });
     const apiProject = toApiProject(project, { isOwner: project.userId === userId });
+    // La UI se bloquea mientras hay una migración de motor PENDING/RUNNING.
+    const activeSpecEngineMigration = await getActiveSpecEngineMigration(this.prisma, id);
     return {
       ...apiProject,
+      activeSpecEngineMigration,
       ...(options?.forHttpClient
         ? { pluginData: summarizePluginDataPresence(project.pluginData) }
         : {}),

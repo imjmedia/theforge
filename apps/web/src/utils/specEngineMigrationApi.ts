@@ -1,0 +1,285 @@
+/**
+ * @module specEngineMigrationApi
+ * Cliente HTTP de la migración de motor V1 → V2 y de los documentos compilados V2.
+ * Funciones puras de red (sin React) sobre `apiFetch`; los hooks viven en `hooks/`.
+ * Los tipos y esquemas vienen de `@theforge/shared-types` (`spec-engine-migration`).
+ */
+import {
+  specEngineMigrationPreviewSchema,
+  specEngineMigrationStatusSchema,
+  type SpecEngineMigrationMode,
+  type SpecEngineMigrationPreview,
+  type SpecEngineMigrationStatus,
+} from "@theforge/shared-types";
+import { API_BASE, apiFetch } from "./apiClient";
+import { isMigrationTerminalStatus } from "./specEngineMigration";
+import { createSharedPoller } from "./sharedPoller";
+
+/** Intervalo de polling del estado de migración (las fases duran segundos o minutos). */
+const POLL_INTERVAL_MS = 2_000;
+/** Tope de intentos consecutivos fallidos de red antes de abandonar el polling. */
+const MAX_CONSECUTIVE_POLL_ERRORS = 10;
+/** Tope total del polling (≈ 30 min con intervalo de 2 s). */
+const POLL_MAX_ATTEMPTS = 900;
+
+/** Error HTTP del API de migración con código de negocio y cuerpo (p. ej. 409 con la migración activa). */
+export class SpecEngineApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string,
+    readonly body?: Record<string, unknown>,
+  ) {
+    super(message);
+    this.name = "SpecEngineApiError";
+  }
+}
+
+/** Resultado de encolar una migración. */
+export interface StartMigrationResult {
+  migrationId: string;
+  jobId: string | null;
+  /** Proyecto sobre el que corre la migración (la copia en modo `clone`). */
+  projectId: string;
+  /** `true` si ya había una migración activa y se reutiliza (409 idempotente). */
+  alreadyActive: boolean;
+}
+
+/** Documentos compilados del motor V2 (`GET /projects/:id/spec-engine/compiled`). */
+export interface CompiledSpecResponse {
+  engine: "V2";
+  hash: string;
+  openapi: string | null;
+  dataContract: { fileName: string; content: string } | null;
+  agentsMd: string | null;
+  infra: { envExample: string | null; dockerCompose: string | null };
+  specMd: string | null;
+  mddMd: string | null;
+}
+
+/** Extrae un mensaje legible del cuerpo de error de Nest (`message` string o lista). */
+export function extractApiErrorMessage(body: unknown, fallback: string): string {
+  if (body && typeof body === "object") {
+    const msg = (body as { message?: unknown }).message;
+    if (typeof msg === "string" && msg.trim()) return msg;
+    if (Array.isArray(msg) && msg.length > 0) return msg.map(String).join("; ");
+  }
+  return fallback;
+}
+
+async function readJson(r: Response): Promise<Record<string, unknown>> {
+  const raw = await r.text();
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+async function request(path: string, init: RequestInit | undefined, fallback: string): Promise<Record<string, unknown>> {
+  const r = await apiFetch(`${API_BASE}${path}`, init);
+  const body = await readJson(r);
+  if (!r.ok) {
+    const code = typeof body.code === "string" ? body.code : undefined;
+    throw new SpecEngineApiError(extractApiErrorMessage(body, fallback), r.status, code, body);
+  }
+  return body;
+}
+
+function postJson(body: unknown, signal?: AbortSignal): RequestInit {
+  return {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  };
+}
+
+/** Vista previa de elegibilidad, avisos y coste estimado (sin LLM). */
+export async function fetchMigrationPreview(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<SpecEngineMigrationPreview> {
+  const body = await request(
+    `/projects/${projectId}/spec-engine/migration-preview`,
+    { signal },
+    "No se pudo obtener la vista previa de la migración",
+  );
+  const parsed = specEngineMigrationPreviewSchema.safeParse(body);
+  if (!parsed.success) throw new SpecEngineApiError("Respuesta inesperada de la vista previa", 502);
+  return parsed.data;
+}
+
+/** Encola la migración (202). Con 409 `SPEC_ENGINE_MIGRATION_ACTIVE` reutiliza la migración en curso. */
+export async function startMigration(
+  projectId: string,
+  mode: SpecEngineMigrationMode,
+  signal?: AbortSignal,
+): Promise<StartMigrationResult> {
+  try {
+    const body = await request(
+      `/projects/${projectId}/spec-engine/migrate`,
+      postJson({ confirm: true, mode }, signal),
+      "No se pudo iniciar la migración",
+    );
+    return mapStartResponse(body, projectId, false);
+  } catch (e) {
+    if (e instanceof SpecEngineApiError && e.status === 409 && e.code === "SPEC_ENGINE_MIGRATION_ACTIVE" && e.body) {
+      return mapStartResponse(e.body, projectId, true);
+    }
+    throw e;
+  }
+}
+
+/** Normaliza la respuesta de `migrate` (202) o del 409 con la migración activa. */
+export function mapStartResponse(
+  body: Record<string, unknown>,
+  fallbackProjectId: string,
+  alreadyActive: boolean,
+): StartMigrationResult {
+  const migrationId = typeof body.migrationId === "string" ? body.migrationId : "";
+  if (!migrationId) throw new SpecEngineApiError("Respuesta inesperada al iniciar la migración", 502);
+  return {
+    migrationId,
+    jobId: typeof body.jobId === "string" ? body.jobId : null,
+    projectId: typeof body.projectId === "string" && body.projectId ? body.projectId : fallbackProjectId,
+    alreadyActive,
+  };
+}
+
+/** Estado de una migración (fase, progreso, avisos, error, `canRollback`). */
+export async function fetchMigrationStatus(
+  projectId: string,
+  migrationId: string,
+  signal?: AbortSignal,
+): Promise<SpecEngineMigrationStatus> {
+  const body = await request(
+    `/projects/${projectId}/spec-engine/migrations/${migrationId}`,
+    { signal },
+    "No se pudo leer el estado de la migración",
+  );
+  const parsed = specEngineMigrationStatusSchema.safeParse(body);
+  if (!parsed.success) throw new SpecEngineApiError("Respuesta inesperada del estado de migración", 502);
+  return parsed.data;
+}
+
+/** Cancela una migración PENDING/RUNNING (el job la detecta entre fases). */
+export async function cancelMigration(projectId: string, migrationId: string): Promise<void> {
+  await request(
+    `/projects/${projectId}/spec-engine/migrations/${migrationId}/cancel`,
+    { method: "POST" },
+    "No se pudo cancelar la migración",
+  );
+}
+
+/** Encola el rollback a V1 (202). 409 si hubo ediciones posteriores salvo `force`. */
+export async function rollbackMigration(
+  projectId: string,
+  migrationId: string,
+  force = false,
+): Promise<void> {
+  await request(
+    `/projects/${projectId}/spec-engine/rollback`,
+    postJson({ migrationId, confirm: true, ...(force ? { force: true } : {}) }),
+    "No se pudo volver a V1",
+  );
+}
+
+export interface PollMigrationOptions {
+  /** Se invoca con cada estado leído (progreso, fase, avisos). */
+  onUpdate?: (status: SpecEngineMigrationStatus) => void;
+  signal?: AbortSignal;
+  pollIntervalMs?: number;
+  /** Condición de fin (default: estado terminal). Útil en rollback (solo `ROLLED_BACK`). */
+  until?: (status: SpecEngineMigrationStatus) => boolean;
+  /** Tope de lecturas (default ≈ 30 min). El rollback usa uno corto: si falla el job, el estado no cambia. */
+  maxAttempts?: number;
+}
+
+/**
+ * Consulta periódicamente el estado hasta que `until` (o un estado terminal) se cumple.
+ * Patrón de `pollMddJob`: tolera fallos de red aislados y falla tras varios consecutivos.
+ */
+export async function pollMigrationStatus(
+  projectId: string,
+  migrationId: string,
+  options: PollMigrationOptions = {},
+): Promise<SpecEngineMigrationStatus> {
+  const interval = options.pollIntervalMs ?? POLL_INTERVAL_MS;
+  const done = options.until ?? ((s: SpecEngineMigrationStatus) => isMigrationTerminalStatus(s.status));
+  let consecutiveErrors = 0;
+  const maxAttempts = options.maxAttempts ?? POLL_MAX_ATTEMPTS;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    if (options.signal?.aborted) throw new Error("Cancelado por el usuario");
+    try {
+      const status = await fetchMigrationStatus(projectId, migrationId, options.signal);
+      consecutiveErrors = 0;
+      options.onUpdate?.(status);
+      if (done(status)) return status;
+    } catch (e) {
+      if (options.signal?.aborted) throw new Error("Cancelado por el usuario");
+      if (e instanceof SpecEngineApiError && e.status === 404) throw e;
+      consecutiveErrors += 1;
+      if (consecutiveErrors >= MAX_CONSECUTIVE_POLL_ERRORS) {
+        throw new Error(
+          "Error de conexión con el servidor. La migración puede seguir en curso; recarga el proyecto en unos minutos.",
+        );
+      }
+    }
+    await new Promise((r) => setTimeout(r, interval));
+  }
+  throw new Error("Tiempo de espera agotado. Recarga el proyecto; la migración puede haber terminado.");
+}
+
+const sharedMigrationPoller = createSharedPoller<SpecEngineMigrationStatus>();
+
+/**
+ * Sigue una migración hasta un estado terminal COMPARTIENDO el polling: si el diálogo y el
+ * vigilante del taller siguen la misma migración, solo se consulta el estado una vez por ciclo.
+ * Para polling con `until`/`maxAttempts` propios (rollback) usa `pollMigrationStatus`.
+ */
+export function followMigrationStatus(
+  projectId: string,
+  migrationId: string,
+  options: Pick<PollMigrationOptions, "onUpdate" | "signal"> = {},
+): Promise<SpecEngineMigrationStatus> {
+  return sharedMigrationPoller.subscribe(
+    `${projectId}:${migrationId}`,
+    (signal, emit) => pollMigrationStatus(projectId, migrationId, { signal, onUpdate: emit }),
+    { onUpdate: options.onUpdate, signal: options.signal },
+  );
+}
+
+/** Documentos compilados V2. 404 / 422 (`NOT_V2`, `NO_SYSTEM_SPEC_GRAPH`) → `SpecEngineApiError`. */
+export async function fetchCompiledSpec(projectId: string, signal?: AbortSignal): Promise<CompiledSpecResponse> {
+  const body = await request(
+    `/projects/${projectId}/spec-engine/compiled`,
+    { signal },
+    "No se pudieron cargar los documentos compilados",
+  );
+  return mapCompiledResponse(body);
+}
+
+const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
+
+/** Normaliza la respuesta compilada: campos ausentes o vacíos pasan a `null`. */
+export function mapCompiledResponse(body: Record<string, unknown>): CompiledSpecResponse {
+  const dc = body.dataContract as { fileName?: unknown; content?: unknown } | null | undefined;
+  const infra = (body.infra ?? {}) as { envExample?: unknown; dockerCompose?: unknown };
+  const dataContent = str(dc?.content);
+  return {
+    engine: "V2",
+    hash: typeof body.hash === "string" ? body.hash : "",
+    openapi: str(body.openapi),
+    dataContract:
+      dataContent !== null
+        ? { fileName: str(dc?.fileName) ?? "schema.prisma", content: dataContent }
+        : null,
+    agentsMd: str(body.agentsMd),
+    infra: { envExample: str(infra.envExample), dockerCompose: str(infra.dockerCompose) },
+    specMd: str(body.specMd),
+    mddMd: str(body.mddMd),
+  };
+}

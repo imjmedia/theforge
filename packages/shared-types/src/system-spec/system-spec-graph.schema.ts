@@ -90,8 +90,15 @@ export const systemSpecSecuritySchema = z.object({
 });
 export type SystemSpecSecurity = z.infer<typeof systemSpecSecuritySchema>;
 
+/** Clave de variable de entorno (.env / compose `environment`). */
+export const ENV_KEY_REGEX = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** Nombre de servicio docker-compose. */
+export const INFRA_SERVICE_NAME_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
+/** Imagen de contenedor: sin espacios ni saltos de línea ni caracteres de control. */
+export const INFRA_IMAGE_REGEX = /^[A-Za-z0-9_.\-/:@]+$/;
+
 export const systemSpecEnvVarSchema = z.object({
-  name: z.string().min(1),
+  name: z.string().regex(ENV_KEY_REGEX, "Nombre de variable de entorno inválido (^[A-Za-z_][A-Za-z0-9_]*$)"),
   required: z.boolean().default(true),
   example: z.string().default(""),
   description: z.string().optional(),
@@ -99,10 +106,10 @@ export const systemSpecEnvVarSchema = z.object({
 export type SystemSpecEnvVar = z.infer<typeof systemSpecEnvVarSchema>;
 
 export const systemSpecInfraServiceSchema = z.object({
-  name: z.string().min(1),
-  image: z.string().min(1),
+  name: z.string().regex(INFRA_SERVICE_NAME_REGEX, "Nombre de servicio inválido (^[a-zA-Z0-9][a-zA-Z0-9_.-]*$)"),
+  image: z.string().regex(INFRA_IMAGE_REGEX, "Imagen inválida (sin espacios ni saltos de línea)"),
   ports: z.array(z.string()).default([]),
-  env: z.record(z.string()).default({}),
+  env: z.record(z.string().regex(ENV_KEY_REGEX, "Clave de env inválida (^[A-Za-z_][A-Za-z0-9_]*$)"), z.string()).default({}),
 });
 export type SystemSpecInfraService = z.infer<typeof systemSpecInfraServiceSchema>;
 

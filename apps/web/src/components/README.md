@@ -10,6 +10,7 @@
 | **DashboardSidebar** | Barra lateral del panel de proyectos y del Workshop. En desktop (`lg+`), el panel de proyectos ocupa `100dvh` con fondo continuo. En móvil/tablet (`<lg`) solo reserva la barra superior; el drawer es overlay `absolute` y el `<main>` del dashboard o el Workshop ocupa el resto del viewport. En Workshop desktop, columna lateral `lg:h-full`. |
 | **DashboardPanelHeader** | Panel de proyectos: Crear / Importar / Importar NEW+LEG / Tutorial / Refrescar. |
 | **ProjectPortabilityDialog** | Export/import ZIP Markdown & CSV (formato Notion): export desde configuración del proyecto o desde la barra de selección (1 proyecto); import e import pareja desde el dashboard. |
+| **MigrateEngineDialog** / **EngineMigrationNotices** / **V2CompiledDocPanel** | Migración V1 → V2 (diálogo, banner y overlay de bloqueo) y paneles compilados V2 de solo lectura. |
 | **ProjectSettingsDialog** | Configuración (nombre, grupo) + botón **Exportar proyecto** (Notion ZIP). |
 | **ProjectSelectionToolbar** | Barra flotante al seleccionar carpetas: Clonar / Configuración / **Exportar** (solo 1), Fusionar (≥2), Borrar (admin). |
 | **ProjectTutorialDialog** | Tutorial **Greenfield** vs **Brownfield** (`content/tutorial/*.md`). Bloques ` ```mermaid ` vía `MarkdownMermaid` (misma ruta híbrida que Workshop). |

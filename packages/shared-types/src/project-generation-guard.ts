@@ -81,7 +81,9 @@ export type GenerationJobType =
   | "user-stories"
   | "doc-reconcile-partial"
   | "plugin-artifact"
-  | "upstream-propagate";
+  | "upstream-propagate"
+  | "spec-engine-migrate"
+  | "spec-engine-rollback";
 
 export const GENERATION_JOB_TYPE_LABELS: Record<GenerationJobType, string> = {
   cascade: "Cascada de entregables",
@@ -101,7 +103,20 @@ export const GENERATION_JOB_TYPE_LABELS: Record<GenerationJobType, string> = {
   "doc-reconcile-partial": "Reconciliación parcial",
   "plugin-artifact": "Artifact de plugin",
   "upstream-propagate": "Propagación upstream (Paso 0/BRD/Benchmark)",
+  "spec-engine-migrate": "Migración a motor V2",
+  "spec-engine-rollback": "Rollback de migración a V2",
 };
+
+/** Jobs exclusivos: bloquean y son bloqueados por cualquier otro job o stream activo del proyecto. */
+export const EXCLUSIVE_GENERATION_JOB_TYPES: readonly GenerationJobType[] = [
+  "spec-engine-migrate",
+  "spec-engine-rollback",
+];
+
+/** true si el tipo de job exige exclusividad total sobre el proyecto. */
+export function isExclusiveGenerationJob(type: GenerationJobType): boolean {
+  return EXCLUSIVE_GENERATION_JOB_TYPES.includes(type);
+}
 
 /** Mapeo job → entregable (null = especial / no aplica campo único). */
 export function generationJobToDeliverableKind(
@@ -314,6 +329,34 @@ export function evaluateGenerationGate(params: {
 }): GenerationGateEntry {
   const { complexity, contentReady, mddStreamActive, activeJobs, requestedType } = params;
 
+  // Migración/rollback de motor: exclusivos en ambos sentidos (antes que cualquier otra regla).
+  const activeExclusive = activeJobs.find((j) => isExclusiveGenerationJob(j.type));
+  if (activeExclusive) {
+    return {
+      allowed: false,
+      blockReason: "project_busy",
+      reason: `${GENERATION_JOB_TYPE_LABELS[activeExclusive.type]} en curso. El proyecto queda bloqueado hasta que termine.`,
+    };
+  }
+  if (isExclusiveGenerationJob(requestedType)) {
+    if (mddStreamActive) {
+      return {
+        allowed: false,
+        blockReason: "mdd_stream",
+        reason: "Hay una generación o regeneración de MDD en curso. Espera a que termine antes de migrar.",
+      };
+    }
+    if (activeJobs.length > 0) {
+      const labels = activeJobs.map((j) => GENERATION_JOB_TYPE_LABELS[j.type]).join(", ");
+      return {
+        allowed: false,
+        blockReason: "project_busy",
+        reason: `Ya hay generación en curso (${labels}). La migración requiere el proyecto libre.`,
+      };
+    }
+    return { allowed: true };
+  }
+
   if (mddStreamActive) {
     return {
       allowed: false,
@@ -401,6 +444,8 @@ export function buildGenerationGates(params: {
     "infra",
     "agent-governance",
     "plugin-artifact",
+    "spec-engine-migrate",
+    "spec-engine-rollback",
   ];
   const gates: Partial<Record<GenerationJobType, GenerationGateEntry>> = {};
   for (const type of types) {

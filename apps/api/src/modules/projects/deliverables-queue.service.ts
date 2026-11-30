@@ -38,6 +38,7 @@ import {
   toDeliverablesJobError,
 } from "./deliverables-job-error.util.js";
 import { resolveDeliverablesActiveCancel } from "./deliverables-queue-cancel.util.js";
+import { SpecEngineMigrationService } from "./spec-engine-migration.service.js";
 
 /** Entregables no deben reintentar tras stall: cascada a medias es peor que fallar y verificar entregables. */
 const DELIVERABLES_MAX_STALLED_COUNT = 0;
@@ -70,7 +71,9 @@ export type GenerateJobType =
   | "user-stories"
   | "doc-reconcile-partial"
   | "plugin-artifact"
-  | "upstream-propagate";
+  | "upstream-propagate"
+  | "spec-engine-migrate"
+  | "spec-engine-rollback";
 
 /** Prefijo del jobId (BullMQ rechaza ":" en ids personalizados). */
 const DELIVERABLES_JOB_ID_PREFIX = "deliv-";
@@ -84,6 +87,9 @@ const SINGLE_ATTEMPT_JOB_TYPES = new Set<GenerateJobType>([
   "cascade",
   "cascade-delta",
   "repair-sdd-gaps",
+  // Migración/rollback de motor: no se reintentan (el reintento ciego podría repetir un lift costoso).
+  "spec-engine-migrate",
+  "spec-engine-rollback",
 ]);
 
 export function resolveDeliverablesJobMaxAttempts(
@@ -113,6 +119,10 @@ export interface GenerateJobData {
   artifactId?: string;
   /** Solo type=aem */
   marketScope?: AemMarketScope;
+  /** Solo type=spec-engine-migrate | spec-engine-rollback: fila `SpecEngineMigration`. */
+  migrationId?: string;
+  /** Solo type=spec-engine-rollback: revertir aunque haya ediciones posteriores. */
+  force?: boolean;
 }
 
 /** Estado público de un job para polling del frontend. */
@@ -194,6 +204,9 @@ export class DeliverablesQueueService implements OnModuleInit, OnModuleDestroy {
     @Inject(forwardRef(() => DocReconcileService))
     private readonly docReconcile: DocReconcileService | null,
     private readonly pluginArtifact: PluginArtifactService,
+    @Optional()
+    @Inject(forwardRef(() => SpecEngineMigrationService))
+    private readonly specEngineMigration?: SpecEngineMigrationService,
   ) {}
 
   /** Cola disponible (BullMQ con Redis o fallback in-memory en dev). */
@@ -276,6 +289,10 @@ export class DeliverablesQueueService implements OnModuleInit, OnModuleDestroy {
           `BullMQ job ${job?.id} (${data?.type ?? "?"} projectId=${data?.projectId ?? "?"}) ` +
             `${transient ? "falló (transitorio, reintentando...)" : "falló definitivamente"}: ${err instanceof Error ? err.message : err}`,
         );
+        void this.releaseSpecEngineMigrationLock(
+          data,
+          `${err instanceof Error ? err.message : String(err)}`,
+        );
       });
       this.worker.on("completed", (job) => {
         const data = job.data as GenerateJobData | undefined;
@@ -298,11 +315,70 @@ export class DeliverablesQueueService implements OnModuleInit, OnModuleDestroy {
     await this.queue?.close();
   }
 
+  /**
+   * Un job `spec-engine-migrate`/`spec-engine-rollback` que falla o se estanca no debe dejar la fila
+   * `SpecEngineMigration` activa (el candado de escritura devolvería 409 indefinidamente): se pasa a FAILED.
+   * Best-effort: nunca lanza.
+   */
+  private async releaseSpecEngineMigrationLock(
+    data: GenerateJobData | undefined,
+    reason: string,
+  ): Promise<void> {
+    if (
+      !data ||
+      (data.type !== "spec-engine-migrate" && data.type !== "spec-engine-rollback") ||
+      !data.migrationId ||
+      !this.specEngineMigration
+    ) {
+      return;
+    }
+    try {
+      await this.specEngineMigration.markJobFailed(data.migrationId, reason);
+    } catch (err) {
+      this.logger.warn(
+        `No se pudo liberar la migración ${data.migrationId} tras fallo del job: ${err instanceof Error ? err.message : err}`,
+      );
+    }
+  }
+
+  /**
+   * Reserva el id de un job exclusivo (p. ej. rollback). Devuelve el id del job si ya hay uno
+   * encolado/activo para esa migración (el llamador responde 409); si existe uno terminado
+   * (completed/failed) lo retira para poder reencolar con el mismo id (BullMQ ignora `add` con id existente).
+   */
+  async prepareExclusiveJobSlot(
+    jobId: string,
+    match: { type: GenerateJobType; migrationId: string },
+  ): Promise<string | null> {
+    for (const [id, mem] of this.inMemoryJobs) {
+      if (
+        mem.data.type === match.type &&
+        mem.data.migrationId === match.migrationId &&
+        (mem.status === "queued" || mem.status === "active")
+      ) {
+        return id;
+      }
+    }
+    if (!this.queue) return null;
+    const job = await this.queue.getJob(jobId);
+    if (!job) return null;
+    const state = await job.getState();
+    if (state === "completed" || state === "failed") {
+      await job.remove().catch(() => undefined);
+      return null;
+    }
+    return state === "unknown" ? null : jobId;
+  }
+
   /** Stall BullMQ → no reencolar cascada; fallar/eliminar para liberar UI. */
   private async handleStalledDeliverablesJob(jobId: string): Promise<void> {
     if (!this.queue) return;
     const job = await this.queue.getJob(jobId);
     if (!job) return;
+    await this.releaseSpecEngineMigrationLock(
+      job.data as GenerateJobData | undefined,
+      DELIVERABLES_JOB_STALLED_REASON,
+    );
     const state = await job.getState();
     if (state === "active") {
       const failed = await forceFailBullMqActiveJob(
@@ -582,7 +658,13 @@ export class DeliverablesQueueService implements OnModuleInit, OnModuleDestroy {
       acknowledgeGaps,
     } = data;
 
-    if (!preview && type !== "doc-reconcile-partial" && type !== "aem") {
+    if (
+      !preview &&
+      type !== "doc-reconcile-partial" &&
+      type !== "aem" &&
+      type !== "spec-engine-migrate" &&
+      type !== "spec-engine-rollback"
+    ) {
       await this.projects.assertDeliverablesAllowed(projectId, { acknowledgeGaps });
     }
 
@@ -727,6 +809,32 @@ export class DeliverablesQueueService implements OnModuleInit, OnModuleDestroy {
         });
         break;
       }
+      case "spec-engine-migrate": {
+        const migrationId = data.migrationId?.trim();
+        if (!migrationId || !this.specEngineMigration) {
+          throw new Error("spec-engine-migrate requiere migrationId y SpecEngineMigrationService");
+        }
+        result = await this.specEngineMigration.runJob(migrationId, {
+          signal,
+          onProgress: (p) => {
+            this.throwIfAborted(signal);
+            onProgress(p);
+          },
+        });
+        break;
+      }
+      case "spec-engine-rollback": {
+        const migrationId = data.migrationId?.trim();
+        if (!migrationId || !this.specEngineMigration) {
+          throw new Error("spec-engine-rollback requiere migrationId y SpecEngineMigrationService");
+        }
+        this.throwIfAborted(signal);
+        result = await this.specEngineMigration.runRollback(migrationId, {
+          force: data.force === true,
+          signal,
+        });
+        break;
+      }
       default:
         throw new Error(`Tipo de job desconocido: ${type}`);
     }
@@ -738,6 +846,8 @@ export class DeliverablesQueueService implements OnModuleInit, OnModuleDestroy {
       type !== "doc-reconcile-partial" &&
       type !== "agent-governance" &&
       type !== "aem" &&
+      type !== "spec-engine-migrate" &&
+      type !== "spec-engine-rollback" &&
       !preview
     ) {
       await this.projects.runPostRegenSddConflictSurfacing(projectId).catch((err) => {
@@ -899,7 +1009,7 @@ export class DeliverablesQueueService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Encola cualquier tipo de job de generación. Retorna jobId. */
-  async enqueue(data: GenerateJobData): Promise<string> {
+  async enqueue(data: GenerateJobData, options?: { jobId?: string }): Promise<string> {
     await this.generationGuard.assertCanEnqueue(data.projectId, data.type);
 
     const userId = data.userId ?? getRequestUserId();
@@ -909,7 +1019,8 @@ export class DeliverablesQueueService implements OnModuleInit, OnModuleDestroy {
       const attempts = resolveDeliverablesJobMaxAttempts(data.type, this.MAX_ATTEMPTS);
       // jobId no adivinable (los IDs secuenciales de BullMQ permitían leer jobs ajenos).
       const job = await this.queue.add(data.type, payload, {
-        jobId: `${DELIVERABLES_JOB_ID_PREFIX}${randomUUID()}`,
+        // Migración/rollback pasan un id determinista (proyecto + migración); el resto, uno no adivinable.
+        jobId: options?.jobId ?? `${DELIVERABLES_JOB_ID_PREFIX}${randomUUID()}`,
         attempts,
       });
       return String(job.id);

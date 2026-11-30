@@ -111,6 +111,24 @@ export function resolveMddArchitectScopeMaxTokens(scope: MddArchitectScopeToken)
   return Math.min(cap, resolveLlmMaxTokensForPurpose("langgraph"));
 }
 
+/** Nodos del pipeline MDD v2 con tope de salida propio. */
+export type MddV2NodeToken = "clarifier" | "architect" | "auditor";
+
+/** Topes de tokens de salida por nodo v2: el clarifier solo decide alcance; el arquitecto emite el grafo completo. */
+export const MDD_V2_NODE_MAX_TOKENS: Record<MddV2NodeToken, number> = {
+  clarifier: 4_096,
+  architect: 65_536,
+  auditor: 16_384,
+};
+
+/** Temperatura baja de los nodos v2 (salida JSON estructural reproducible), igual que los nodos estructurales v1. */
+export const MDD_V2_TEMPERATURE = 0.2;
+
+/** Tope efectivo del nodo v2: su tope propio acotado por el perfil `langgraph` y `llmMaxTokens()`. */
+export function resolveMddV2NodeMaxTokens(node: MddV2NodeToken): number {
+  return Math.min(MDD_V2_NODE_MAX_TOKENS[node], resolveLlmMaxTokensForPurpose("langgraph"));
+}
+
 function buildChatOpenAI(
   runtime: UserLLMRuntime,
   model: string,
@@ -233,6 +251,38 @@ export async function createMddAuditorLLM(
 ): Promise<BaseChatModel> {
   const runtime = await aiFactory.resolveAuditorRuntime(userId);
   return createDbgaLLMFromRuntime(runtime, { outputTokenPurpose: "auditor" });
+}
+
+/** LLMs por nodo del pipeline v2 (cada uno con su `maxTokensOverride` y temperatura estructural). */
+export type MddV2NodeLlms = {
+  clarifierLlm: BaseChatModel;
+  architectLlm: BaseChatModel;
+  auditorLlm: BaseChatModel;
+};
+
+/**
+ * Crea los LLMs de los nodos v2: clarifier 4K, arquitecto hasta 65K y auditor 16K, todos con temperatura 0.2.
+ * `build` es inyectable solo para pruebas.
+ *
+ * @param runtime - Runtime estructural (clarifier y arquitecto).
+ * @param auditorRuntime - Runtime del auditor (`resolveAuditorRuntime`).
+ * @param build - Constructor del LLM (default `createDbgaLLMFromRuntime`).
+ */
+export function createMddV2NodeLlms(
+  runtime: UserLLMRuntime,
+  auditorRuntime: UserLLMRuntime,
+  build: typeof createDbgaLLMFromRuntime = createDbgaLLMFromRuntime,
+): MddV2NodeLlms {
+  const opts = (node: MddV2NodeToken, purpose?: LlmOutputTokenPurpose): CreateDbgaLLMOptions => ({
+    temperature: MDD_V2_TEMPERATURE,
+    maxTokensOverride: resolveMddV2NodeMaxTokens(node),
+    ...(purpose ? { outputTokenPurpose: purpose } : {}),
+  });
+  return {
+    clarifierLlm: build(runtime, opts("clarifier")),
+    architectLlm: build(runtime, opts("architect")),
+    auditorLlm: build(auditorRuntime, opts("auditor", "auditor")),
+  };
 }
 
 /**

@@ -8,6 +8,8 @@ import { getWorkshopDocPanelHeader } from "../utils/workshopDocNav";
 export interface WorkshopDocPanelHeaderProps {
   panel: string;
   benchmarkPhaseTab?: "fase0" | "benchmark";
+  /** Motor del proyecto: en V2 los rótulos son los de los entregables compilados. */
+  specEngineVersion?: "V1" | "V2";
   className?: string;
 }
 
@@ -17,9 +19,10 @@ export interface WorkshopDocPanelHeaderProps {
 export function WorkshopDocPanelHeader({
   panel,
   benchmarkPhaseTab,
+  specEngineVersion,
   className,
 }: WorkshopDocPanelHeaderProps) {
-  const { title, subtitle, Icon } = getWorkshopDocPanelHeader(panel, { benchmarkPhaseTab });
+  const { title, subtitle, Icon } = getWorkshopDocPanelHeader(panel, { benchmarkPhaseTab, specEngineVersion });
 
   return (
     <div className={cn("flex min-w-0 flex-1 items-center gap-2.5", className)}>

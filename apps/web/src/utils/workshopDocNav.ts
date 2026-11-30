@@ -29,6 +29,59 @@ import type { ArtifactTypeDefinition } from "@theforge/shared-types";
 import { agentGovernanceScaffoldHasContent, detectWebSurfaces, isDesignFirst } from "@theforge/shared-types";
 import { isTabVisibleForComplexity, type ProjectTypeForTabs, type WorkshopDocTab } from "./complexityTabs";
 
+/** Rótulo y texto de ayuda de una pestaña en el motor V2 (documentos compilados desde el SystemSpecGraph). */
+interface V2NavText {
+  label: string;
+  title: string;
+  subtitle: string;
+  headerTitle: string;
+}
+
+/** Textos V2 por panel; solo se usan en proyectos no LEGACY con motor V2. */
+export const V2_NAV_TEXT: Readonly<Record<string, V2NavText>> = {
+  mdd: {
+    label: "MDD (compilado)",
+    title: "MDD compilado desde el SystemSpecGraph — vista de solo lectura para humanos",
+    subtitle: "Compilado determinista (7 secciones) desde el SystemSpecGraph",
+    headerTitle: "Master Design Document (compilado)",
+  },
+  spec: {
+    label: "SPEC.md",
+    title: "SPEC.md compilado desde el SystemSpecGraph (qué y por qué)",
+    subtitle: "Alcance funcional compilado desde el SystemSpecGraph",
+    headerTitle: "SPEC.md",
+  },
+  "api-contracts": {
+    label: "Contratos",
+    title: "Contratos de API compilados (OpenAPI 3.1) desde el SystemSpecGraph",
+    subtitle: "OpenAPI 3.1 y esquemas compilados desde el SystemSpecGraph",
+    headerTitle: "Contratos",
+  },
+  infra: {
+    label: "Infra (compilada)",
+    title: "Infraestructura compilada: .env.example y docker-compose.yml",
+    subtitle: "Despliegue compilado desde el SystemSpecGraph",
+    headerTitle: "Infraestructura (compilada)",
+  },
+  "agent-governance": {
+    label: "AGENTS.md",
+    title: "AGENTS.md compacto compilado desde el SystemSpecGraph",
+    subtitle: "Instrucciones compactas para agentes implementadores",
+    headerTitle: "AGENTS.md",
+  },
+  "use-cases": {
+    label: "Casos y H.U.",
+    title: "Casos de uso e historias de usuario (vista unificada)",
+    subtitle: "Vista unificada de casos de uso e historias de usuario",
+    headerTitle: "Casos de uso y historias de usuario",
+  },
+};
+
+/** `true` cuando se aplican los rótulos V2 (motor V2 y proyecto no LEGACY). */
+function usesV2Labels(isLegacyProject: boolean, specEngineVersion: "V1" | "V2" | undefined): boolean {
+  return specEngineVersion === "V2" && !isLegacyProject;
+}
+
 /** Greenfield (NEW) steps required before generating downstream deliverables. */
 export const WORKSHOP_MANDATORY_NEW_PROJECT_STEP_IDS = ["benchmark", "brd", "mdd"] as const;
 
@@ -196,11 +249,12 @@ export function shouldShowUiScreensTab(ctx: WorkshopDocNavBuildContext): boolean
   return detectWebSurfaces(ctx.mddContent, ctx.blueprintContent);
 }
 
-function agentGovernanceNavItem(ctx: WorkshopDocNavBuildContext): WorkshopDocNavItem {
+function agentGovernanceNavItem(ctx: WorkshopDocNavBuildContext, v2: boolean): WorkshopDocNavItem {
+  const t = V2_NAV_TEXT["agent-governance"]!;
   return {
     id: "agent-governance",
-    label: "Gobernanza IA",
-    title: "Scaffold AGENTS.md + .cursor/** para agentes implementadores",
+    label: v2 ? t.label : "Gobernanza IA",
+    title: v2 ? t.title : "Scaffold AGENTS.md + .cursor/** para agentes implementadores",
     Icon: Bot,
     content: ctx.agentGovernanceContent,
   };
@@ -212,6 +266,7 @@ export function buildWorkshopDocNavItems(ctx: WorkshopDocNavBuildContext): Works
   const tabOpts = { projectType: tabPt, legacyStageOrdinal: ctx.legacyStageOrdinal, specEngineVersion: ctx.specEngineVersion };
   const visible = (id: WorkshopDocTab) =>
     isTabVisibleForComplexity(id, ctx.effectiveComplexityForTabs, tabOpts);
+  const v2 = usesV2Labels(ctx.isLegacyProject, ctx.specEngineVersion);
   const items: WorkshopDocNavItem[] = [];
 
   if (isDesignFirst(tabPt)) {
@@ -282,8 +337,10 @@ export function buildWorkshopDocNavItems(ctx: WorkshopDocNavBuildContext): Works
   if (visible("mdd")) {
     items.push({
       id: "mdd",
-      label: "MDD",
-      title: "Constitución del proyecto — obligatorio para Spec, Blueprint, API e Infra",
+      label: v2 ? V2_NAV_TEXT.mdd!.label : "MDD",
+      title: v2
+        ? V2_NAV_TEXT.mdd!.title
+        : "Constitución del proyecto — obligatorio para Spec, Blueprint, API e Infra",
       Icon: FileText,
       content: ctx.mddContent,
       required: !ctx.isLegacyProject,
@@ -292,8 +349,8 @@ export function buildWorkshopDocNavItems(ctx: WorkshopDocNavBuildContext): Works
   if (visible("spec")) {
     items.push({
       id: "spec",
-      label: "Spec",
-      title: "Spec (SDD: what/why); alimenta el MDD",
+      label: v2 ? V2_NAV_TEXT.spec!.label : "Spec",
+      title: v2 ? V2_NAV_TEXT.spec!.title : "Spec (SDD: what/why); alimenta el MDD",
       Icon: ListOrdered,
       content: ctx.specContent,
     });
@@ -310,8 +367,8 @@ export function buildWorkshopDocNavItems(ctx: WorkshopDocNavBuildContext): Works
   if (visible("use-cases")) {
     items.push({
       id: "use-cases",
-      label: "Casos",
-      title: "Casos de uso",
+      label: v2 ? V2_NAV_TEXT["use-cases"]!.label : "Casos",
+      title: v2 ? V2_NAV_TEXT["use-cases"]!.title : "Casos de uso",
       Icon: ListOrdered,
       content: ctx.useCasesContent,
     });
@@ -356,8 +413,8 @@ export function buildWorkshopDocNavItems(ctx: WorkshopDocNavBuildContext): Works
   if (visible("api-contracts")) {
     items.push({
       id: "api-contracts",
-      label: "API",
-      title: "Contratos de API",
+      label: v2 ? V2_NAV_TEXT["api-contracts"]!.label : "API",
+      title: v2 ? V2_NAV_TEXT["api-contracts"]!.title : "Contratos de API",
       Icon: FileCode,
       content: ctx.apiContractsContent,
     });
@@ -373,7 +430,7 @@ export function buildWorkshopDocNavItems(ctx: WorkshopDocNavBuildContext): Works
   }
   const agentGovBeforeTasks = ctx.effectiveComplexityForTabs !== "LOW";
   if (visible("agent-governance") && agentGovBeforeTasks) {
-    items.push(agentGovernanceNavItem(ctx));
+    items.push(agentGovernanceNavItem(ctx, v2));
   }
   if (visible("tasks")) {
     items.push({
@@ -385,13 +442,13 @@ export function buildWorkshopDocNavItems(ctx: WorkshopDocNavBuildContext): Works
     });
   }
   if (visible("agent-governance") && !agentGovBeforeTasks) {
-    items.push(agentGovernanceNavItem(ctx));
+    items.push(agentGovernanceNavItem(ctx, v2));
   }
   if (visible("infra")) {
     items.push({
       id: "infra",
-      label: "Infra",
-      title: "Infraestructura",
+      label: v2 ? V2_NAV_TEXT.infra!.label : "Infra",
+      title: v2 ? V2_NAV_TEXT.infra!.title : "Infraestructura",
       Icon: Server,
       content: ctx.infraContent,
     });
@@ -440,7 +497,7 @@ export interface WorkshopDocPanelHeaderMeta {
  */
 export function getWorkshopDocPanelHeader(
   panel: string,
-  opts?: { benchmarkPhaseTab?: "fase0" | "benchmark" },
+  opts?: { benchmarkPhaseTab?: "fase0" | "benchmark"; specEngineVersion?: "V1" | "V2" },
 ): WorkshopDocPanelHeaderMeta {
   if (panel === "benchmark") {
     if (opts?.benchmarkPhaseTab === "benchmark") {
@@ -585,8 +642,14 @@ export function getWorkshopDocPanelHeader(
     },
   };
 
+  const base = byPanel[panel];
+  const v2Text = opts?.specEngineVersion === "V2" ? V2_NAV_TEXT[panel] : undefined;
+  if (base && v2Text) {
+    return { ...base, title: v2Text.headerTitle, subtitle: v2Text.subtitle };
+  }
+
   return (
-    byPanel[panel] ?? {
+    base ?? {
       title: panel,
       Icon: FileText,
     }

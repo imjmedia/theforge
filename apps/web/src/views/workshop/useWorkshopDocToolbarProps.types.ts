@@ -7,6 +7,8 @@ export interface UseWorkshopDocToolbarPropsArgs {
   centralPanel: string;
   effectiveComplexityForTabs: WorkshopComplexityTier;
   isLegacyProject: boolean;
+  /** Motor de especificación del proyecto (rótulos del encabezado del panel). */
+  specEngineVersion?: "V1" | "V2";
   benchmarkPhaseTab: "fase0" | "benchmark";
   phase0IsEmpty: boolean;
   phase0EntryMode: "interview" | "paste";

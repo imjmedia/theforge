@@ -447,6 +447,76 @@ describe("SystemSpecGraph Phase 2 deterministic compilers", () => {
     assert.equal(compileSystemSpecToDockerCompose(emptyInfra), null);
   });
 
+  it("adversarial: saltos de línea y sintaxis YAML en infra no crean líneas ni claves nuevas", () => {
+    const base = buildFullSpec();
+    const evil = {
+      ...base,
+      infra: {
+        ...base.infra,
+        envVars: [
+          {
+            name: "OK_VAR\nEVIL=1",
+            required: true,
+            example: "valor\nPRIVILEGED=true",
+            description: "desc\n- privileged: true\r\nEVIL2=1\u2028EVIL3=1",
+          },
+        ],
+        services: [
+          {
+            name: "web\n  privileged: true",
+            image: "nginx:1.27\n    privileged: true",
+            ports: ["80:80\n      - 22:22"],
+            env: {
+              "A: b\n    privileged": "x\n    volumes:\n      - /:/host",
+              GOOD: "ok: -  privileged\r\nvolumes: [/]",
+            },
+          },
+          { name: "\n\n", image: "x", ports: [], env: {} },
+          { name: "svc2", image: "   \n ", ports: [], env: {} },
+        ],
+      },
+    } as SystemSpecGraph;
+
+    const compose = compileSystemSpecToDockerCompose(evil);
+    assert.ok(compose !== null);
+    const lines = compose.trimEnd().split("\n");
+    // Una sola clave de servicio, sin claves ajenas al esquema que emite el compilador.
+    const keys = lines.map((l) => l.trim().replace(/^- /, "").split(":")[0]!);
+    assert.equal(lines.filter((l) => /^ {2}[^ ]/.test(l)).length, 1);
+    for (const forbidden of ["privileged", "volumes", "- /:/host"]) {
+      assert.ok(!lines.some((l) => l.trim().startsWith(forbidden)), `línea ${forbidden}`);
+    }
+    assert.ok(keys.every((k) => k.length > 0));
+    assert.match(compose, /^ {2}web-privileged-true:$/m);
+    assert.match(compose, /^ {4}image: nginx:1\.27privileged:true$/m);
+    assert.ok(!compose.includes("\r"));
+    assert.ok(!compose.includes("\u2028"));
+    // Cada clave de env es un identificador y su valor queda en una sola línea cotizada.
+    for (const l of lines.filter((l) => /^ {6}[^ -]/.test(l))) {
+      assert.match(l, /^ {6}[A-Za-z_][A-Za-z0-9_]*: ("([^"\\]|\\.)*"|[A-Za-z0-9_./]+)$/);
+    }
+
+    const env = compileSystemSpecToEnvExample(evil);
+    assert.ok(env !== null);
+    const envLines = env.trimEnd().split("\n");
+    for (const l of envLines) {
+      assert.ok(l === "" || l.startsWith("#") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(l), `línea inesperada: ${l}`);
+    }
+    assert.equal(envLines.filter((l) => /^[A-Za-z_]/.test(l)).length, 1);
+    assert.ok(!envLines.some((l) => l.startsWith("EVIL") || l.startsWith("PRIVILEGED")));
+  });
+
+  it("adversarial: el esquema rechaza nombres de servicio, imágenes y claves de env peligrosos", () => {
+    const parseInfra = (infra: unknown) =>
+      systemSpecGraphSchema.safeParse({ ...buildFullSpec(), infra }).success;
+    assert.equal(parseInfra({ services: [{ name: "web\nprivileged", image: "nginx" }] }), false);
+    assert.equal(parseInfra({ services: [{ name: "web", image: "nginx\n privileged: true" }] }), false);
+    assert.equal(parseInfra({ services: [{ name: "web", image: "nginx latest" }] }), false);
+    assert.equal(parseInfra({ services: [{ name: "web", image: "nginx", env: { "A: b": "x" } }] }), false);
+    assert.equal(parseInfra({ envVars: [{ name: "BAD NAME" }] }), false);
+    assert.equal(parseInfra({ services: [{ name: "web-1.api", image: "ghcr.io/org/app:1.2@sha256:abc", env: { A_1: "x" } }] }), true);
+  });
+
   it("compila AGENTS.md ≤ 60 líneas y bundle completo con extraFiles", () => {
     const spec = buildFullSpec();
     const agents = compileSystemSpecToAgentsMd(spec, ["SPEC.md", "contracts/schema.prisma"]);

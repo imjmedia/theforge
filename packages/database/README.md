@@ -10,6 +10,8 @@ Prisma schema y client compartido.
 
 - **Migración `20261104090000_stage_architecture_graph`:** columnas `Stage.architectureGraph` / `architectureGraphSourceHash` y backfill idempotente desde `documentAst` cuando contiene `endpoints` (CL-24); réplica en `scripts/safe-schema-sync.sql`. Spec estática: `scripts/stage-architecture-graph-migration.spec.ts`.
 
+- **Migración `20261130120000_spec_engine_migration`:** tablas `SpecEngineMigration` (con `heartbeatAt`, latido del job para liberar migraciones RUNNING huérfanas) y `SpecEngineMigrationStageSnapshot` (incluye `shortTermContext`); réplica en la sección 15 de `scripts/safe-schema-sync.sql`. **Índice único parcial** `SpecEngineMigration_project_active_key` (una migración `PENDING`/`RUNNING` por proyecto): Prisma no lo modela en `schema.prisma`, así que `prisma db push --accept-data-loss` lo elimina; `docker/entrypoint-full.sh` lo reaplica justo después del `db push` (misma sentencia idempotente que `safe-schema-sync.sql`). Cualquier otro entrypoint que use `db push` debe hacer lo mismo.
+
 Desde la **raíz** del monorepo: `pnpm run db:generate` (o el `build` del paquete) genera el client. `pnpm run db:push` aplica el schema a la DB. `pnpm run db:migrate` ejecuta migraciones en producción.
 
 **LangGraph (Paso 0 / DBGA):** las tablas `checkpoints`, `checkpoint_blobs`, `checkpoint_writes`, `checkpoint_migrations` en `public` las crea la migración `20260513180000_langgraph_checkpoint_tables` (idempotente) y/o `ensureLangGraphCheckpointSchema` al arrancar la API (advisory lock, sin race multi-réplica). Si ves `relation "public.checkpoints" does not exist`, aplica migraciones pendientes y redeploy. Si ves `pg_type_typname_nsp_index`, redeploy con la versión que incluye el setup idempotente.

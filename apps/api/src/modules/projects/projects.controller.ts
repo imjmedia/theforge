@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   NotFoundException,
   Param,
   Patch,
@@ -44,6 +45,8 @@ import {
   resolveClarificationsBodySchema,
   tasksToIssuesBodySchema,
   clearMddDependentDeliverablesBodySchema,
+  startSpecEngineMigrationBodySchema,
+  rollbackSpecEngineMigrationBodySchema,
   HandoffProfileEnum,
   type HandoffProfile,
 } from "@theforge/shared-types";
@@ -51,6 +54,9 @@ import { SddIntegrationService } from "./sdd-integration.service.js";
 import { PlanValidationService } from "./plan-validation.service.js";
 import { ProjectNotionPortabilityService } from "./project-notion-portability.service.js";
 import { UpstreamPropagateService } from "./upstream-propagate.service.js";
+import { SpecEngineMigrationService } from "./spec-engine-migration.service.js";
+import { SpecEngineCompiledService } from "./spec-engine-compiled.service.js";
+import { SpecEngineMigrationGuard } from "./spec-engine-migration.guard.js";
 import { isWorkshopUpstreamLevelTab } from "@theforge/shared-types";
 
 /** Tope de ids por consulta de `generation-summary`: se rechaza (400) en vez de recortar en silencio. */
@@ -69,6 +75,9 @@ export class ProjectsController {
     private readonly notionPortability: ProjectNotionPortabilityService,
     private readonly upstreamPropagate: UpstreamPropagateService,
     private readonly access: ProjectAccessService,
+    private readonly specEngineMigration: SpecEngineMigrationService,
+    private readonly specEngineCompiled: SpecEngineCompiledService,
+    private readonly migrationGuard: SpecEngineMigrationGuard,
   ) {}
 
   @ProjectAccessExempt("merge: el servicio exige ser dueño de cada proyecto origen y del destino (loadSources/assertOwner)")
@@ -163,10 +172,11 @@ export class ProjectsController {
 
   @ProjectScoped({ key: "projectId", level: "contribute" })
   @Post(":projectId/document-snapshots/:snapshotId/restore")
-  restoreDocumentSnapshot(
+  async restoreDocumentSnapshot(
     @Param("projectId") projectId: string,
     @Param("snapshotId") snapshotId: string,
   ) {
+    await this.migrationGuard.assertNotMigrating(projectId);
     return this.projects.restoreDocumentSnapshot(projectId, snapshotId);
   }
 
@@ -178,11 +188,12 @@ export class ProjectsController {
 
   @ProjectScoped({ key: "projectId", level: "contribute", stage: { key: "stageId" } })
   @Patch(":projectId/stages/:stageId")
-  patchStage(
+  async patchStage(
     @Param("projectId") projectId: string,
     @Param("stageId") stageId: string,
     @Body() body: unknown,
   ) {
+    await this.migrationGuard.assertNotMigrating(projectId);
     return this.projects.patchStage(projectId, stageId, body ?? {});
   }
 
@@ -522,7 +533,8 @@ export class ProjectsController {
 
   @ProjectScoped("contribute")
   @Patch(":id")
-  update(@Param("id") id: string, @Body() body: unknown) {
+  async update(@Param("id") id: string, @Body() body: unknown) {
+    await this.migrationGuard.assertNotMigrating(id);
     return this.projects.update(id, updateProjectSchema.partial().parse(body));
   }
 
@@ -582,6 +594,60 @@ export class ProjectsController {
     return this.queueOrSync(id, "aem", { marketScope: parsed.marketScope }, queue);
   }
 
+  // ---------------------------------------------------------------------------
+  // Migración de motor V1 → V2 («lift asistido»)
+  // ---------------------------------------------------------------------------
+
+  /** Vista previa de elegibilidad, avisos y estimación de tokens. No invoca LLM. */
+  @ProjectScoped("read")
+  @Get(":id/spec-engine/migration-preview")
+  specEngineMigrationPreview(@Param("id") id: string) {
+    return this.specEngineMigration.preview(id);
+  }
+
+  /** Compilados V2 (OpenAPI, contrato de datos, AGENTS.md, infra, SPEC/MDD) de la etapa activa. Solo lectura. */
+  @ProjectScoped("read")
+  @Get(":id/spec-engine/compiled")
+  specEngineCompiledArtifacts(@Param("id") id: string) {
+    return this.specEngineCompiled.getCompiled(id);
+  }
+
+  /** Encola la migración (202). Modo `clone` migra una copia y responde con el `projectId` de la copia. */
+  @ProjectScoped("spend")
+  @HttpCode(202)
+  @Post(":id/spec-engine/migrate")
+  startSpecEngineMigration(@Param("id") id: string, @Body() body: unknown) {
+    const parsed = startSpecEngineMigrationBodySchema.parse(body ?? {});
+    return this.specEngineMigration.start(id, parsed);
+  }
+
+  @ProjectScoped("read")
+  @Get(":id/spec-engine/migrations")
+  listSpecEngineMigrations(@Param("id") id: string) {
+    return this.specEngineMigration.list(id);
+  }
+
+  @ProjectScoped("read")
+  @Get(":id/spec-engine/migrations/:migrationId")
+  getSpecEngineMigration(@Param("id") id: string, @Param("migrationId") migrationId: string) {
+    return this.specEngineMigration.get(id, migrationId);
+  }
+
+  @ProjectScoped("spend")
+  @Post(":id/spec-engine/migrations/:migrationId/cancel")
+  cancelSpecEngineMigration(@Param("id") id: string, @Param("migrationId") migrationId: string) {
+    return this.specEngineMigration.cancel(id, migrationId);
+  }
+
+  /** Revierte una migración in-place (job exclusivo, 202). 409 si hubo ediciones posteriores salvo `force`. */
+  @ProjectScoped("manage")
+  @HttpCode(202)
+  @Post(":id/spec-engine/rollback")
+  rollbackSpecEngineMigration(@Param("id") id: string, @Body() body: unknown) {
+    const parsed = rollbackSpecEngineMigrationBodySchema.parse(body ?? {});
+    return this.specEngineMigration.rollback(id, parsed);
+  }
+
   /**
    * Cascada de entregables según `Project.complexity`.
    * Con `REDIS_URL`: encola BullMQ y responde `{ queued: true, jobId }`.
@@ -593,6 +659,7 @@ export class ProjectsController {
     @Query("acknowledgeGaps") acknowledgeGaps?: string,
   ) {
     const ack = acknowledgeGaps === "true";
+    await this.migrationGuard.assertNotMigrating(id);
     await this.projects.assertDeliverablesAllowed(id, { acknowledgeGaps: ack });
     const jobId = await this.deliverablesQueue.enqueue({
       type: "cascade",
@@ -632,6 +699,7 @@ export class ProjectsController {
     @Query("acknowledgeGaps") acknowledgeGaps?: string,
   ) {
     const ack = acknowledgeGaps === "true";
+    await this.migrationGuard.assertNotMigrating(id);
     await this.projects.assertDeliverablesAllowed(id, { acknowledgeGaps: ack });
     const jobId = await this.deliverablesQueue.enqueue({
       type: "cascade-delta",
@@ -656,6 +724,7 @@ export class ProjectsController {
     @Query("acknowledgeGaps") acknowledgeGaps?: string,
   ) {
     const ack = acknowledgeGaps === "true";
+    await this.migrationGuard.assertNotMigrating(id);
     await this.projects.assertDeliverablesAllowed(id, { acknowledgeGaps: ack });
     const jobId = await this.deliverablesQueue.enqueue({
       type: "repair-sdd-gaps",

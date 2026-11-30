@@ -63,6 +63,26 @@ export function resolveMddCrossConsistencyBudgetMs(): number {
   return readPositiveIntEnv("LANGGRAPH_MDD_CROSS_CONSISTENCY_BUDGET_MS", 120_000);
 }
 
+/** Presupuesto wall-clock total del Clarifier v2 (reparación incluida). Si se agota se continúa con el brief tal cual. */
+export function resolveMddV2ClarifierBudgetMs(): number {
+  return readPositiveIntEnv("LANGGRAPH_MDD_V2_CLARIFIER_BUDGET_MS", 150_000);
+}
+
+/** Presupuesto wall-clock total del Arquitecto estructurado v2 (intento, reparación e integridad referencial). */
+export function resolveMddV2ArchitectBudgetMs(): number {
+  return readPositiveIntEnv("LANGGRAPH_MDD_V2_ARCHITECT_BUDGET_MS", 300_000);
+}
+
+/** Presupuesto wall-clock total del Auditor de dominio v2 (reparación incluida). Si se agota el pipeline sigue sin auditoría. */
+export function resolveMddV2AuditorBudgetMs(): number {
+  return readPositiveIntEnv("LANGGRAPH_MDD_V2_AUDITOR_BUDGET_MS", 180_000);
+}
+
+/** Presupuesto wall-clock total de la llamada LLM del «lift asistido» V1 → V2 (reparación incluida). */
+export function resolveSpecMigrationLiftBudgetMs(): number {
+  return readPositiveIntEnv("LANGGRAPH_SPEC_MIGRATION_LIFT_BUDGET_MS", 240_000);
+}
+
 /** `true` salvo que `LANGGRAPH_LLM_STREAMING` valga `0`/`false`/`off`/`no`. */
 export function isLlmStreamingEnabled(): boolean {
   const raw = process.env.LANGGRAPH_LLM_STREAMING?.trim().toLowerCase();

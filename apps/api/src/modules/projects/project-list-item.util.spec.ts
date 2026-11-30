@@ -48,4 +48,36 @@ describe("toApiProjectListItem", () => {
     assert.equal(item.stages?.length, 1);
     assert.equal(item.stages?.[0]?.status, Status.VERDE);
   });
+
+  const baseRow = {
+    id: "p2",
+    userId: "u1",
+    name: "Motor",
+    visibility: "PRIVATE" as const,
+    complexity: "HIGH" as const,
+    complexityPending: null,
+    projectType: "NEW" as const,
+    theforgeProjectId: null,
+    hasUxTeam: false,
+    linkedLegacyProjectId: null,
+    linkedNewProjectId: null,
+    groupId: "00000000-0000-4000-8000-000000000001",
+    createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    stages: [],
+  };
+
+  it("emite specEngineVersion V1", () => {
+    const item = toApiProjectListItem({ ...baseRow, specEngineVersion: "V1" }, false);
+    assert.equal(item.specEngineVersion, "V1");
+  });
+
+  it("emite specEngineVersion V2", () => {
+    const item = toApiProjectListItem({ ...baseRow, specEngineVersion: "V2" }, false);
+    assert.equal(item.specEngineVersion, "V2");
+  });
+
+  it("usa V1 si la fila no trae specEngineVersion", () => {
+    const item = toApiProjectListItem(baseRow, false);
+    assert.equal(item.specEngineVersion, "V1");
+  });
 });

@@ -91,4 +91,63 @@ describe("evaluateGenerationGate", () => {
     });
     assert.equal(gate.allowed, true);
   });
+
+  describe("jobs exclusivos de migración de motor", () => {
+    const base = { complexity: "HIGH" as const, contentReady: baseReady };
+
+    it("spec-engine-migrate se permite con el proyecto libre", () => {
+      const gate = evaluateGenerationGate({
+        ...base,
+        mddStreamActive: false,
+        activeJobs: [],
+        requestedType: "spec-engine-migrate",
+      });
+      assert.equal(gate.allowed, true);
+    });
+
+    it("spec-engine-migrate se bloquea con cualquier otro job activo", () => {
+      const gate = evaluateGenerationGate({
+        ...base,
+        mddStreamActive: false,
+        activeJobs: [{ jobId: "4", type: "infra", status: "queued" }],
+        requestedType: "spec-engine-migrate",
+      });
+      assert.equal(gate.allowed, false);
+      assert.equal(gate.blockReason, "project_busy");
+    });
+
+    it("spec-engine-rollback se bloquea con stream MDD activo", () => {
+      const gate = evaluateGenerationGate({
+        ...base,
+        mddStreamActive: true,
+        activeJobs: [],
+        requestedType: "spec-engine-rollback",
+      });
+      assert.equal(gate.allowed, false);
+      assert.equal(gate.blockReason, "mdd_stream");
+    });
+
+    it("cualquier otro tipo se bloquea mientras corre una migración, incluso el mismo tipo", () => {
+      for (const requestedType of ["spec", "tasks", "cascade", "doc-reconcile-partial", "spec-engine-migrate"] as const) {
+        const gate = evaluateGenerationGate({
+          ...base,
+          mddStreamActive: false,
+          activeJobs: [{ jobId: "5", type: "spec-engine-migrate", status: "active" }],
+          requestedType,
+        });
+        assert.equal(gate.allowed, false, requestedType);
+        assert.equal(gate.blockReason, "project_busy", requestedType);
+      }
+    });
+
+    it("un rollback activo bloquea doc-reconcile-partial (que sin él se permitiría)", () => {
+      const gate = evaluateGenerationGate({
+        ...base,
+        mddStreamActive: false,
+        activeJobs: [{ jobId: "6", type: "spec-engine-rollback", status: "active" }],
+        requestedType: "doc-reconcile-partial",
+      });
+      assert.equal(gate.allowed, false);
+    });
+  });
 });

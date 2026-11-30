@@ -401,6 +401,64 @@ describe("AiAnalysisService: lock que falla cerrado, lease perdido y suelo anti-
     assert.equal(failed.at(-1)?.persistedOnServer, undefined);
   });
 
+  it("(d2) artefactos del grafo v2: solo se escriben con persist ok/unchanged (o cliente con lease vigente); nunca si se bloquea; no viajan al cliente", async () => {
+    const artifacts = { stageId: "stage-1", systemSpecGraph: { a: 1 }, architectureGraph: { b: 2 }, specContent: "spec" };
+    const withArtifacts = (internals: Record<string, unknown>) => {
+      internals.runMddManagerStream = async function* () {
+        yield { type: "done", markdown: MD, v2Artifacts: artifacts };
+      };
+    };
+    const written: unknown[] = [];
+    const spy = (internals: Record<string, unknown>) => {
+      internals.persistV2StageArtifacts = async (a: unknown) => {
+        written.push(a);
+        return "ok";
+      };
+    };
+
+    // ok: se escribe, persistedOnServer true y el grafo no sale al cliente
+    let ctx = createService();
+    spy(ctx.internals);
+    withArtifacts(ctx.internals);
+    persisterReturning(ctx.internals, { ok: true });
+    let events = await runManager(ctx.service);
+    assert.equal(written.length, 1);
+    assert.equal(events.at(-1)?.persistedOnServer, true);
+    assert.equal("v2Artifacts" in (events.at(-1) as object), false);
+
+    // bloqueado (floor / too_short / lease_lost): no se escribe nada
+    for (const result of [
+      { ok: false, reason: "floor" },
+      { ok: false, reason: "too_short" },
+      { ok: false, reason: "lease_lost" },
+    ]) {
+      written.length = 0;
+      ctx = createService();
+      spy(ctx.internals);
+      withArtifacts(ctx.internals);
+      persisterReturning(ctx.internals, result);
+      events = await runManager(ctx.service);
+      assert.equal(written.length, 0, `no debe escribir con ${JSON.stringify(result)}`);
+      assert.equal(events.some((e) => e.persistedOnServer === true), false);
+    }
+
+    // write_failed (el cliente hará el PATCH): artefactos con lease vigente, sin persistedOnServer
+    written.length = 0;
+    ctx = createService();
+    spy(ctx.internals);
+    withArtifacts(ctx.internals);
+    ctx.internals.createMddStreamPersister = async () => ({
+      persist: async () => {
+        throw new Error("BD caída");
+      },
+      lastLen: () => 0,
+      hasStoredDocument: () => true,
+    });
+    events = await runManager(ctx.service);
+    assert.equal(written.length, 1);
+    assert.equal(events.at(-1)?.persistedOnServer, undefined);
+  });
+
   it("(e) la señal del lease llega al contexto LLM y a la señal del generador interno; perderlo termina en LEASE_LOST", async () => {
     const lease = fakeLease();
     const { service, internals } = createService(lockReturning(lease));

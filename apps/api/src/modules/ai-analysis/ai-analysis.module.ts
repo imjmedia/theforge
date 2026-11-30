@@ -21,6 +21,7 @@ import { MddEvalQueueService } from "./eval/mdd-eval-queue.service.js";
 import { MddEvalService } from "./eval/mdd-eval.service.js";
 import { TraceabilitySuggestService } from "./traceability/traceability-suggest.service.js";
 import { TokenUsageService } from "./token-usage/token-usage.service.js";
+import { SpecMigrationService } from "./spec-migration/spec-migration.service.js";
 import { Phase0Module } from "./phase0/phase0.module.js";
 import { UiMcpModule } from "../ui-mcp/ui-mcp.module.js";
 import { MddCoherenceModule } from "../engine/mdd-coherence/mdd-coherence.module.js";
@@ -53,6 +54,7 @@ import { MddCoherenceModule } from "../engine/mdd-coherence/mdd-coherence.module
     MddEvalService,
     TraceabilitySuggestService,
     TokenUsageService,
+    SpecMigrationService,
   ],
   exports: [
     AiAnalysisService,
@@ -64,6 +66,7 @@ import { MddCoherenceModule } from "../engine/mdd-coherence/mdd-coherence.module
     MddUpstreamSyncService,
     TraceabilitySuggestService,
     TokenUsageService,
+    SpecMigrationService,
   ],
 })
 export class AiAnalysisModule { }

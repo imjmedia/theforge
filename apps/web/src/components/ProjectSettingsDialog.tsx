@@ -3,7 +3,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, Layers, Loader2, Palette, Plus } from "lucide-react";
-import type { ProjectApproach, ProjectType } from "@theforge/shared-types";
+import type { ProjectApproach, ProjectType, SpecEngineVersion } from "@theforge/shared-types";
 import {
   Button,
   Dialog,
@@ -16,6 +16,7 @@ import {
 } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import { getProjectModeBadge, isProjectApproachEditable } from "@/utils/project-mode-labels";
+import { canOfferMigration, isMigrationActiveStatus } from "@/utils/specEngineMigration";
 
 export interface ProjectGroupOption {
   id: string;
@@ -32,6 +33,10 @@ export interface ProjectSettingsDialogProps {
   currentApproach?: ProjectApproach;
   currentProjectType?: ProjectType;
   currentUxDesignSource?: string | null;
+  /** Motor de especificación actual (muestra la sección «Motor del proyecto»). */
+  currentSpecEngineVersion?: SpecEngineVersion;
+  /** Estado de una migración V1 → V2 en curso, si la hay. */
+  activeMigrationStatus?: string | null;
   groups: ProjectGroupOption[];
   canEditName: boolean;
   canEditGroup: boolean;
@@ -47,6 +52,8 @@ export interface ProjectSettingsDialogProps {
   ) => Promise<void>;
   onCreateGroup?: () => void;
   onExportNotion?: () => void;
+  /** Abre el diálogo «Migrar a V2» (solo se muestra el botón en proyectos V1 no LEGACY). */
+  onMigrateEngine?: () => void;
 }
 
 export function ProjectSettingsDialog({
@@ -58,6 +65,8 @@ export function ProjectSettingsDialog({
   currentApproach = "DOMAIN_FIRST",
   currentProjectType = "NEW",
   currentUxDesignSource = "",
+  currentSpecEngineVersion,
+  activeMigrationStatus,
   groups,
   canEditName,
   canEditGroup,
@@ -65,6 +74,7 @@ export function ProjectSettingsDialog({
   onSubmit,
   onCreateGroup,
   onExportNotion,
+  onMigrateEngine,
 }: ProjectSettingsDialogProps) {
   const [name, setName] = useState(currentName);
   const [groupId, setGroupId] = useState(currentGroupId ?? "");
@@ -286,6 +296,29 @@ export function ProjectSettingsDialog({
                   {currentGroupName ?? "—"}
                 </p>
               )}
+            </div>
+          ) : null}
+
+          {currentSpecEngineVersion ? (
+            <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--muted)]/20 p-3">
+              <p className="text-sm font-medium text-[var(--foreground)]">Motor del proyecto</p>
+              <p className="text-xs text-[var(--muted-foreground)]">
+                Motor actual: <span className="font-semibold text-[var(--foreground)]">{currentSpecEngineVersion}</span>
+                {currentSpecEngineVersion === "V2" ? " — documentos compilados desde el SystemSpecGraph." : " — documentos generados con el flujo clásico."}
+              </p>
+              {isMigrationActiveStatus(activeMigrationStatus) ? (
+                <p className="text-xs text-[var(--warning)]">Hay una migración a V2 en curso.</p>
+              ) : null}
+              {onMigrateEngine &&
+              canOfferMigration({
+                specEngineVersion: currentSpecEngineVersion,
+                projectType: currentProjectType,
+                activeMigration: activeMigrationStatus ? { id: "", status: activeMigrationStatus, phase: "" } : null,
+              }) ? (
+                <Button type="button" variant="outline" size="sm" onClick={onMigrateEngine} disabled={loading}>
+                  Migrar a V2
+                </Button>
+              ) : null}
             </div>
           ) : null}
 

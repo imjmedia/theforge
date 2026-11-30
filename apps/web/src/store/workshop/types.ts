@@ -283,6 +283,8 @@ export interface Project {
   complexityPending?: ComplexityPending | null;
   projectType?: ProjectType;
   specEngineVersion?: SpecEngineVersion;
+  /** Migración de motor V1 → V2 PENDING/RUNNING (bloquea generar/editar en el taller). */
+  activeSpecEngineMigration?: { id: string; status: string; phase: string } | null;
   /** Enfoque metodológico: DOMAIN_FIRST (default) o UX_FIRST (traducción técnica). */
   approach?: "DOMAIN_FIRST" | "UX_FIRST";
   /** Insumo visual para proyectos UX-First (Figma URL, especificación de pantallas, etc.). */

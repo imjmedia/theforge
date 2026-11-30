@@ -9,7 +9,8 @@ import { DiscoveryService } from "../ai/discovery.service.js";
 import { Command, isGraphInterrupt } from "@langchain/langgraph";
 import { createDbgaGraph } from "./graph/dbga-graph.js";
 import { createMddGraph, createMddGraphWithManager } from "./graph/mdd-graph.js";
-import { createMddGraphV2 } from "./graph/mdd-graph-v2.js";
+import { createMddGraphV2, type MddV2State } from "./graph/mdd-graph-v2.js";
+import { streamMddV2Progress } from "./graph/mdd-graph-v2-progress.js";
 import { defaultDBGAState, type DBGAState } from "./state/index.js";
 import { defaultMDDState, type MDDState, type MDDStateType } from "./state/index.js";
 import type { AuditorUnavailableReason } from "./state/mdd-state.schema.js";
@@ -66,6 +67,7 @@ import { evaluateMddDraftPersistFloor } from "./utils/mdd-draft-persist-floor.ut
 import { resolveDesignFirstPinnedMddState } from "./utils/design-first-mdd-job.util.js";
 import { logMddPersistFenceDiag } from "./utils/mdd-persist-fence-diag.util.js";
 import { MddWriteFencedError, pickPrimaryStage, ProjectsService } from "../projects/index.js";
+import { assertProjectNotMigrating } from "../projects/spec-engine-migration.guard.js";
 import { TheForgeService } from "../theforge/theforge.service.js";
 import { AgentSupervisorService } from "../agent-supervisor/agent-supervisor.service.js";
 import { EpisodicMemoryKind, type ComplexityLevel } from "@theforge/database";
@@ -73,7 +75,7 @@ import { contentIncludesVisionBlock, peelDocumentBodyForPersist, type AuditorOut
 import { formatVisionContextBlock, mergeUserTextWithVisionBlock } from "../ai/utils/vision-context.util.js";
 import { markdownToMddStructured } from "./utils/mdd-markdown-to-structured.js";
 import { HumanMessage } from "@langchain/core/messages";
-import { createDbgaLLM, createDbgaLLMFromRuntime, createMddAuditorLLM } from "./llm/create-dbga-llm.js";
+import { createDbgaLLM, createMddV2NodeLlms } from "./llm/create-dbga-llm.js";
 import { resolveMddRuntimeWithPreflight } from "./llm/mdd-llm-preflight.util.js";
 import { AIFactory } from "../ai/ai.factory.js";
 import { getRequestUserId } from "../../common/request-user.store.js";
@@ -209,6 +211,14 @@ export function mddPersistBlockedEvent(
   return undefined;
 }
 
+/** Artefactos derivados del grafo v2 que se escriben en la etapa junto al MDD (ver `persistV2StageArtifacts`). */
+export interface V2StageArtifacts {
+  stageId: string;
+  systemSpecGraph: unknown;
+  architectureGraph: unknown;
+  specContent: string | null;
+}
+
 export type StreamProgressEvent =
   | { type: "progress"; agent: string; message: string; phase?: "active" | "done" }
   | {
@@ -246,6 +256,11 @@ export type StreamProgressEvent =
     failedStep?: { node: string; error: string };
     /** true cuando el servidor ya persistió este markdown en `done` (el cliente no debe repetir el PATCH). */
     persistedOnServer?: boolean;
+    /**
+     * Artefactos derivados del grafo v2 (SystemSpecGraph, grafo de arquitectura, spec) pendientes de escribir.
+     * Solo viaja entre el pipeline y quien persiste (wrapper del stream o job); el wrapper lo retira antes de emitir al cliente.
+     */
+    v2Artifacts?: V2StageArtifacts;
   }
   | { type: "error"; message: string; code?: string; replanning?: boolean };
 
@@ -851,6 +866,43 @@ export class AiAnalysisService {
   }
 
   /**
+   * Escribe en la etapa los artefactos derivados del grafo v2 (`systemSpecGraph`, `architectureGraph`, `specContent`).
+   * Se llama SOLO tras decidir sobre el MDD (persist ok/unchanged, o cliente que hará el PATCH con el lease vigente),
+   * nunca antes. Con `fence` la escritura va condicionada igual que la del MDD (ADR 0004). Devuelve `lease_lost` si el
+   * lease ya no se tiene o el fence lo rechaza; cualquier otro error de BD se propaga.
+   */
+  private async persistV2StageArtifacts(
+    artifacts: V2StageArtifacts,
+    ctx: { fence?: number; isLeaseHeld?: () => boolean; label: string },
+  ): Promise<"ok" | "lease_lost"> {
+    if (ctx.isLeaseHeld && !ctx.isLeaseHeld()) {
+      this.logger.warn(`${ctx.label}: lease perdido; no se escriben los artefactos del grafo v2`);
+      return "lease_lost";
+    }
+    const data = {
+      systemSpecGraph: artifacts.systemSpecGraph as unknown as object,
+      architectureGraph: artifacts.architectureGraph as unknown as object,
+      specContent: artifacts.specContent,
+    };
+    if (ctx.fence === undefined) {
+      await this.prisma.stage.update({ where: { id: artifacts.stageId }, data });
+      return "ok";
+    }
+    const { count } = await this.prisma.stage.updateMany({
+      where: {
+        id: artifacts.stageId,
+        OR: [{ mddLeaseFence: null }, { mddLeaseFence: { lte: BigInt(ctx.fence) } }],
+      },
+      data,
+    });
+    if (count === 0) {
+      this.logger.warn(`${ctx.label}: artefactos v2 rechazados por fence; un turno más reciente reclamó la etapa`);
+      return "lease_lost";
+    }
+    return "ok";
+  }
+
+  /**
    * Persiste el MDD final de un stream ANTES de emitir `done` (antes solo persistía el job: un stream
    * cerrado por el cliente perdía el trabajo). Intenta finalize (delivery gate); si el gate rechaza,
    * conserva el borrador como intermedio. Nunca rompe el stream. Devuelve el resultado REAL del persist
@@ -972,6 +1024,7 @@ export class AiAnalysisService {
             yield leaseLostEvent();
             return;
           }
+          let v2Decision: "write" | "skip" = "write";
           if (persister && event.type === "done") {
             const outcome = await this.persistMddStreamDone(
               persister,
@@ -1000,6 +1053,27 @@ export class AiAnalysisService {
             // `unchanged` = ya estaba guardado igual; `write_failed` = no se guardó: el cliente persiste.
             if (outcome.ok || outcome.reason === "unchanged") {
               (event as { persistedOnServer?: boolean }).persistedOnServer = true;
+            }
+            v2Decision = nothingToPreserve ? "skip" : "write";
+          }
+          if (event.type === "done") {
+            const artifacts = (event as { v2Artifacts?: V2StageArtifacts }).v2Artifacts;
+            // Job (`persistOnDone: false`): conserva los artefactos; el job los escribe tras su propio persist con fence.
+            if (artifacts && params.options?.persistOnDone !== false) {
+              delete (event as { v2Artifacts?: V2StageArtifacts }).v2Artifacts;
+              // Con persistidor solo se escribe si el MDD se guardó (ok/unchanged) o lo guardará el cliente (write_failed);
+              // sin persistidor (stream HTTP sin persist en servidor) el cliente hace el PATCH y se escribe con el lease vigente.
+              if (v2Decision !== "skip") {
+                const res = await this.persistV2StageArtifacts(artifacts, {
+                  fence: held?.fence,
+                  isLeaseHeld: held ? () => held.isHeld() : undefined,
+                  label: `[${params.tag}] artefactos v2`,
+                });
+                if (res === "lease_lost") {
+                  yield leaseLostEvent();
+                  return;
+                }
+              }
             }
           }
           if (event.type === "done" || event.type === "error" || event.type === "blocked" || event.type === "interrupt") {
@@ -1287,21 +1361,36 @@ export class AiAnalysisService {
         : null;
       const userId = await this.resolveUserId(projectId);
       const runtime = await resolveMddRuntimeWithPreflight(this.aiFactory, userId);
-      const llm = createDbgaLLMFromRuntime(runtime);
-      const auditorLlm = await createMddAuditorLLM(this.aiFactory, userId);
+      // Cada nodo v2 con su tope de tokens y temperatura estructural (clarifier 4K, arquitecto 65K, auditor 16K).
+      const auditorRuntime = await this.aiFactory.resolveAuditorRuntime(userId);
+      const { clarifierLlm, architectLlm, auditorLlm } = createMddV2NodeLlms(runtime, auditorRuntime);
       const nodeStart = createMddNodeStartTracker();
-      const graph = createMddGraphV2({ llm, auditorLlm, onNodeStart: nodeStart.onNodeStart });
-      const final = await graph.invoke(
+      const graph = createMddGraphV2({
+        llm: architectLlm,
+        clarifierLlm,
+        architectLlm,
+        auditorLlm,
+        onNodeStart: nodeStart.onNodeStart,
+      });
+      const stream = await graph.stream(
         {
           dbgaContent: dbgaContent.trim() || "(Sin Benchmark.)",
           brdContent: stage?.brdContent?.trim() || undefined,
+          projectName: p.name?.trim() || undefined,
           autonomous: true,
         },
-        { recursionLimit: LANGGRAPH_RECURSION_LIMIT, ...(signal ? { signal } : {}) },
+        {
+          recursionLimit: LANGGRAPH_RECURSION_LIMIT,
+          streamMode: ["updates", "values"] as const,
+          ...(signal ? { signal } : {}),
+        },
       );
-      for (const node of ["clarifier", "architect_structured", "deterministic_compiler", "domain_auditor"]) {
-        yield buildMddStreamProgressEvent(node, "done");
-      }
+      // `progress` al INICIAR cada nodo (activo) y al terminarlo (hecho); devuelve el último estado del grafo.
+      const final = yield* streamMddV2Progress(
+        stream,
+        nodeStart.takePendingNodeStart,
+        { dbgaContent } as MddV2State,
+      );
       if (final.lastStepFailed || !final.systemSpecGraph) {
         yield {
           type: "error",
@@ -1310,23 +1399,24 @@ export class AiAnalysisService {
         return;
       }
       const markdown = (final.mddDraft ?? "").trim();
-      if (targetStageId) {
-        await this.prisma.stage.update({
-          where: { id: targetStageId },
-          data: {
-            systemSpecGraph: final.systemSpecGraph as unknown as object,
-            architectureGraph: final.architectureGraph as unknown as object,
-            mddContent: markdown,
-            specContent: final.specContent ?? null,
-          },
-        });
-      }
+      // Ni `mddContent` ni los artefactos del grafo se escriben aquí: los persiste quien tiene el lease y la decisión
+      // del suelo anti-wipe (wrapper del stream o job) SOLO si el MDD se guardó (`persistV2StageArtifacts`).
       yield {
         type: "done",
         markdown,
         auditorFeedback: final.auditorFeedback?.trim() || undefined,
         auditorScore: typeof final.auditorScore === "number" ? final.auditorScore : undefined,
         auditorRan: final.auditorRan === true,
+        ...(targetStageId
+          ? {
+              v2Artifacts: {
+                stageId: targetStageId,
+                systemSpecGraph: final.systemSpecGraph,
+                architectureGraph: final.architectureGraph,
+                specContent: final.specContent ?? null,
+              },
+            }
+          : {}),
       };
     } catch (err) {
       const formatted = formatDbgaStreamError(err, "mdd");
@@ -1341,6 +1431,7 @@ export class AiAnalysisService {
     clientMddContent: string | undefined,
     signal: AbortSignal | undefined,
   ): AsyncGenerator<StreamProgressEvent, void, undefined> {
+    if (projectId?.trim()) await assertProjectNotMigrating(this.prisma, projectId.trim());
     if (projectId?.trim()) {
       const engine = await this.prisma.project.findUnique({
         where: { id: projectId.trim() },
@@ -1612,16 +1703,14 @@ export class AiAnalysisService {
     signal: AbortSignal | undefined,
   ): AsyncGenerator<StreamMddManagerEvent, void, undefined> {
     this.logger.log(`[MDD stream/manager] start projectId=${projectId} initialMessage=${initialMessage ? "(presente)" : "(vacío)"} mddDraftLen=${(initialMddDraft ?? "").length}`);
+    await assertProjectNotMigrating(this.prisma, projectId);
     const engine = await this.prisma.project
       .findUnique({ where: { id: projectId }, select: { specEngineVersion: true } })
       .catch(() => null);
     if (engine?.specEngineVersion === "V2") {
       for await (const ev of this.runMddPipelineStreamV2(dbgaContent, projectId, stageIdFromClient, signal)) {
-        if (ev.type === "done") {
-          yield { ...ev, persistedOnServer: true } as StreamMddManagerEvent;
-        } else {
-          yield ev as StreamMddManagerEvent;
-        }
+        // `persistedOnServer` lo fija solo `runGuardedMddStream` cuando el persist fue ok/unchanged.
+        yield ev as StreamMddManagerEvent;
       }
       return;
     }
@@ -3235,6 +3324,7 @@ export class AiAnalysisService {
     // Etapa del hilo resuelta UNA vez con `resolveMddThread`: clave del lease, baseline y destino de la persistencia.
     // `data.stageId` solo es pista: si el cliente manda otra etapa, se escribe sobre la del hilo.
     const { mode, projectId } = data;
+    await assertProjectNotMigrating(this.prisma, projectId);
     const thread = await this.resolveMddThread(projectId, { stageHint: data.stageId });
     const jobData: MddJobData = { ...data, stageId: thread.stageId ?? undefined };
     const { stageId } = jobData;
@@ -3346,6 +3436,18 @@ export class AiAnalysisService {
           const isSectionRegen =
             mode === "section" || mode === "section-pipeline" || mode === "upstream-sync";
           await persistMarkdown(event.markdown, !isSectionRegen, true);
+          // Artefactos del grafo v2: solo tras un persist ok/unchanged del MDD (los demás resultados lanzaron arriba), con el fence del job.
+          const v2Artifacts = (event as { v2Artifacts?: V2StageArtifacts }).v2Artifacts;
+          if (v2Artifacts) {
+            const res = await this.persistV2StageArtifacts(v2Artifacts, {
+              fence: jobLease?.fence,
+              isLeaseHeld: () => jobLease?.isHeld() === true,
+              label: `MDD job ${mode} (${projectId}) artefactos v2`,
+            });
+            if (res === "lease_lost") {
+              throw new ThreadLeaseLostError(jobLease?.key ?? mddThreadLockKey(projectId, stageId));
+            }
+          }
           if (projectId?.trim()) {
             this.estimationService.clearLiveDraft(projectId.trim(), stageId ?? undefined);
           }

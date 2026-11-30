@@ -70,6 +70,14 @@ export type InvokeLlmStructuredArgs<T> = Omit<
   extractJson?: (text: string) => string | null;
   /** Presupuesto total (ms) de la llamada, reparación incluida. Sin valor, no hay tope total (comportamiento previo). */
   deadlineMs?: number;
+  /**
+   * Constructor del mensaje de reparación que REEMPLAZA la lista completa de mensajes del reintento (en vez de
+   * `messages` + salida previa recortada). Recibe la salida previa íntegra y los issues de zod. Útil para no
+   * reenviar el brief completo en cada reparación.
+   */
+  buildRepairMessages?: (ctx: { previousText: string; issues: string[] }) => BaseMessage[];
+  /** Presupuesto mínimo (ms) para lanzar un intento. Default 15 000; bajarlo solo en pruebas con presupuestos pequeños. */
+  minAttemptBudgetMs?: number;
   /** Sólo para pruebas: reloj (ms) del presupuesto. Default `Date.now`. Se pasa también a `invokeLlmWithRetry`. */
   now?: () => number;
   /** Sólo para pruebas: arma el temporizador del presupuesto. Default `setTimeout`. */
@@ -188,6 +196,8 @@ export async function invokeLlmStructured<T>(
     repairAttempts,
     extractJson,
     deadlineMs,
+    buildRepairMessages: customRepair,
+    minAttemptBudgetMs,
     now,
     setTimer,
     clearTimer,
@@ -209,6 +219,12 @@ export async function invokeLlmStructured<T>(
       : (deadline?.signal ?? externalSignal);
   // Una cancelación externa tiene prioridad: sólo cuenta como presupuesto si el deadline disparó y el turno sigue vivo.
   const deadlineHit = (): boolean => deadline?.signal.aborted === true && externalSignal?.aborted !== true;
+  const deadlineExpired: Promise<never> | undefined = deadline
+    ? new Promise<never>((_, reject) => {
+        deadline.signal.addEventListener("abort", () => reject(deadline.signal.reason), { once: true });
+      })
+    : undefined;
+  deadlineExpired?.catch(() => undefined);
   const timerHandle =
     deadline && deadlineMs !== undefined
       ? (setTimer ?? defaultSetTimer)(
@@ -240,7 +256,7 @@ export async function invokeLlmStructured<T>(
       let remainingMs = Infinity;
       if (deadlineMs !== undefined) {
         remainingMs = deadlineMs - (clock() - startedAt);
-        if (remainingMs < MIN_ATTEMPT_BUDGET_MS) {
+        if (remainingMs < (minAttemptBudgetMs ?? MIN_ATTEMPT_BUDGET_MS)) {
           console.warn(
             `[${tag}] structured intento ${attempts + 1}/${totalAttempts}: sin presupuesto suficiente (restante ${Math.max(0, Math.round(remainingMs))}ms), no se invoca`,
           );
@@ -265,13 +281,16 @@ export async function invokeLlmStructured<T>(
 
       let response: unknown;
       try {
-        response = await invokeLlmWithRetry(llm, currentMessages, {
+        const attempt = invokeLlmWithRetry(llm, currentMessages, {
           ...retryOptions,
           tag,
           signal,
           now,
           hardTimeoutMs,
         });
+        // Un proveedor que ignora la señal de aborto no debe colgar el nodo: se compite contra el presupuesto.
+        attempt.catch(() => undefined);
+        response = await (deadlineExpired ? Promise.race([attempt, deadlineExpired]) : attempt);
       } catch (err) {
         if (deadlineHit()) {
           console.warn(`[${tag}] structured intento ${attempts}/${totalAttempts}: presupuesto agotado (${deadlineMs}ms)`);
@@ -312,7 +331,9 @@ export async function invokeLlmStructured<T>(
       lastError = parsed.error;
       console.warn(`[${tag}] structured intento ${attempts}/${totalAttempts}: inválido (${parsed.error.slice(0, 200)})`);
       if (attempts >= totalAttempts) break;
-      currentMessages = [...messages, ...buildRepairMessages(text, parsed.issues)];
+      currentMessages = customRepair
+        ? customRepair({ previousText: text, issues: parsed.issues })
+        : [...messages, ...buildRepairMessages(text, parsed.issues)];
     }
 
     return { ok: false, reason: "invalid", attempts, ...(lastError ? { lastError } : {}), ...(lastText ? { rawText: lastText } : {}) };

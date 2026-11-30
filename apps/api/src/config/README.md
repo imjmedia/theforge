@@ -20,6 +20,11 @@
 | `LANGGRAPH_MDD_MANAGER_TURN_BUDGET_MS` | no | `180000` | Entero ≥ 15000 (ms): presupuesto wall-clock total del Manager por turno (structured output o invoke+parse, reparación incluida). |
 | `LANGGRAPH_MDD_CRITIC_BUDGET_MS` | no | `120000` | Entero ≥ 15000 (ms): presupuesto wall-clock total de la llamada del Architect Critic (reparación incluida). |
 | `LANGGRAPH_MDD_CROSS_CONSISTENCY_BUDGET_MS` | no | `120000` | Entero ≥ 15000 (ms): presupuesto del nodo de consistencia cruzada. Un valor menor no deja intentos. |
+| `LANGGRAPH_MDD_V2_CLARIFIER_BUDGET_MS` | no | `150000` | Presupuesto wall-clock del clarifier del pipeline MDD v2. Entero positivo; si no es válido se usa el default. No lo valida `env.schema.ts`. |
+| `LANGGRAPH_MDD_V2_ARCHITECT_BUDGET_MS` | no | `300000` | Ídem para el arquitecto estructurado v2 (intento, reparación e integridad referencial). |
+| `LANGGRAPH_MDD_V2_AUDITOR_BUDGET_MS` | no | `180000` | Ídem para el auditor de dominio v2; al agotarse se omite sin invalidar el MDD. |
+| `LANGGRAPH_SPEC_MIGRATION_LIFT_BUDGET_MS` | no | `240000` | Presupuesto de la llamada LLM del lift de migración V1 → V2. Entero positivo; no lo valida `env.schema.ts`. |
+| `SPEC_ENGINE_MIGRATION_STALE_MINUTES` | no | `15` | Minutos sin latido tras los que una migración V1 → V2 `RUNNING` se libera como huérfana. Valor no numérico o ≤ 0 usa el default. No lo valida `env.schema.ts`. |
 | `DESIGN_FIRST_ENABLED` | no | `false` | Activa creación y escritura Design-First (release N+1; CL-21). |
 | `FIGMA_API_BASE_URL` | no | `https://api.figma.com` | Base HTTPS fija de la API de Figma (anti-SSRF); rechaza `http://`. |
 | `DESIGN_FIRST_FIGMA_TIMEOUT_MS` | no | `60000` | Entero positivo (ms): timeout HTTP hacia Figma. |

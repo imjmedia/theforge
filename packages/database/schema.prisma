@@ -289,6 +289,7 @@ model Stage {
   documentationGaps DocumentationGap[]
   agentSessionLogs AgentSessionLog[]
   tokenUsages      TokenUsage[]
+  specEngineMigrationSnapshots SpecEngineMigrationStageSnapshot[]
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
 
@@ -387,6 +388,7 @@ model Project {
   /// Referencia de diseño para la Guía UX/UI: slug del catálogo (ej. "stripe", "linear-app") o "auto" para matching automático
   uxGuideDesignRef String?
   stages           Stage[]
+  specEngineMigrations SpecEngineMigration[]
   sessions         Session[]
   /// @deprecated Design-First usa Figma vía `UserFigmaCredential`; conservado por compatibilidad.
   figmaMapping     Json?
@@ -703,4 +705,75 @@ model TokenUsage {
   @@index([stageId, documentField])
   @@index([projectId, providerId, modelId])
   @@index([projectId, createdAt(sort: Desc)])
+}
+
+/// Estado del job de migración de motor de especificación (V1 → V2).
+enum SpecEngineMigrationStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+  ROLLED_BACK
+}
+
+/// Migración «lift asistido» de un proyecto V1 a V2. Solo puede existir una en PENDING/RUNNING por proyecto
+/// (índice único parcial `SpecEngineMigration_project_active_key`, creado en SQL crudo; Prisma no lo modela).
+model SpecEngineMigration {
+  id            String                    @id @default(uuid())
+  projectId     String
+  project       Project                   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// "in-place" | "clone".
+  mode          String
+  fromVersion   SpecEngineVersion
+  toVersion     SpecEngineVersion
+  status        SpecEngineMigrationStatus @default(PENDING)
+  /// Fase actual legible (p. ej. seed, lift, merge, persist).
+  phase         String                    @default("pending")
+  progress      Int                       @default(0)
+  /// Id del job en la cola de generación.
+  jobId         String?
+  /// Avisos acumulados (referencias descartadas, campos congelados ignorados, etc.).
+  warnings      Json                      @default("[]")
+  error         String?                   @db.Text
+  createdById   String
+  /// Totales de estimación del proyecto antes de migrar (para rollback): { totalHours, totalMxn, ... }.
+  estimationSnapshot Json?
+  /// `Project.specEngineVersion` previo a la migración (snapshot para rollback).
+  projectSpecEngineVersionBefore SpecEngineVersion?
+  createdAt     DateTime                  @default(now())
+  startedAt     DateTime?
+  /// Latido del job (se actualiza cada minuto mientras corre): un RUNNING sin latido vigente se libera como FAILED.
+  heartbeatAt   DateTime?
+  finishedAt    DateTime?
+  rolledBackAt  DateTime?
+  stageSnapshots SpecEngineMigrationStageSnapshot[]
+
+  @@index([projectId, createdAt(sort: Desc)])
+}
+
+/// Copia de una etapa previa a la migración, para rollback sin pérdida.
+model SpecEngineMigrationStageSnapshot {
+  id                  String              @id @default(uuid())
+  migrationId         String
+  migration           SpecEngineMigration @relation(fields: [migrationId], references: [id], onDelete: Cascade)
+  stageId             String
+  stage               Stage               @relation(fields: [stageId], references: [id], onDelete: Cascade)
+  mddContent          String?             @db.Text
+  specContent         String?             @db.Text
+  systemSpecGraph     Json?
+  architectureGraph   Json?
+  documentAst         Json?
+  status              Status              @default(ROJO)
+  precisionScore      Int                 @default(0)
+  /// `Stage.shortTermContext` previo (lo reescribe StageSemaphoreSync tras migrar).
+  shortTermContext    Json?
+  /// Fila `Estimation` de la etapa si existía: { totalHours, totalMxn, teamStructure }.
+  estimation          Json?
+  stageUpdatedAtBefore DateTime
+  stageUpdatedAtAfter DateTime?
+  createdAt           DateTime            @default(now())
+
+  @@unique([migrationId, stageId])
+  @@index([stageId])
 }

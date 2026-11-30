@@ -56,3 +56,5 @@ Repo handoff reconciliado: `GET /projects/:id/export/repo-handoff` o CLI `script
 **Implementación sin ZIP (Cursor global):** skill personal `~/.cursor/skills/implement-from-spec/` — detecta spec local (spec-kit, `docs/sdd/`, README) o usa MCP bajo demanda (`get_next_implementation_task`, `get_project_deliverables`) cuando hay `projectId`. No requiere que el repo haya nacido en Workshop.
 
 **Legacy MDD:** `legacy_generate_mdd` devuelve ligera; usar `get_project` para el markdown. `?includeContent=true` vía arg MCP `includeContent`.
+
+**Contratos v2 y migración (`src/tools/system-spec.tools.ts`):** `get_entity_contract`, `get_endpoint_contract` y `get_task_context` leen el `SystemSpecGraph`; `get_spec_engine_migration_preview { projectId }` (solo lectura) llama a `GET /projects/:id/spec-engine/migration-preview` y devuelve elegibilidad, bloqueos, avisos y estimación de tokens sin invocar LLM. Aplicar y revertir la migración V1 → V2 no se exponen por MCP. Spec: `system-spec.tools.spec.ts`.
