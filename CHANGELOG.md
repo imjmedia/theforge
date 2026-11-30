@@ -10,6 +10,10 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 - **ADRs en V2:** el panel leía solo de `agentGovernanceContent`, que V2 no escribe, y quedaba vacío. `GET /ai-analysis/mdd/adrs` ahora une los ADRs de gobernanza con los de `SystemSpecGraph.adrs` de la etapa primaria (sin duplicar por título).
 - Limitación conocida: el chequeo de «cascada lista» de la cascada (`deliverables-cascade.service.ts`) sigue evaluando la precisión documental con `apiContractsContent`/`logicFlowsContent` persistidos; no se verificó en ejecución real.
 
+### Added — Etiqueta «Opcional» en el menú de proyectos V2
+
+- En proyectos V2 (no LEGACY) los documentos que son vistas comerciales bajo demanda —Casos y H.U., Design System y AEM— muestran la etiqueta «Opcional» en la barra lateral, para distinguirlos de los obligatorios (Paso 0, BRD, MDD) y de los compilados. V1 y LEGACY no cambian.
+
 ### Fixed — «Generar todos los documentos» en proyectos V2
 
 - La cascada de entregables, el cálculo de «cascada lista» de la web y la puerta de prerrequisitos por documento ignoraban `specEngineVersion` y usaban las oleadas de V1: un proyecto V2 generaba Blueprint, Arquitectura, Flujos, API e Infra en prosa (ocultos o sustituidos por los compilados), gastando tokens, y la web esperaba entregables que V2 nunca produce. Ahora V2 solo genera `tasks` (y `mdd_canonical` en HIGH); generar «Tasks» en V2 ya no exige los entregables de V1. V1 queda igual.

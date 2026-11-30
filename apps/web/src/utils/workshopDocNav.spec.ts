@@ -135,3 +135,31 @@ describe("getWorkshopDocPanelHeader por motor", () => {
     assert.equal(getWorkshopDocPanelHeader("brd", { specEngineVersion: "V2" }).title, "Business Requirements Document");
   });
 });
+
+describe("etiqueta «opcional» en V2", () => {
+  const optionalIds = (over: Partial<WorkshopDocNavBuildContext>) =>
+    buildWorkshopDocNavItems(ctx(over))
+      .filter((i) => i.optional)
+      .map((i) => i.id)
+      .sort();
+
+  it("V2 NEW marca use-cases, ux-ui-guide y aem; BRD y MDD siguen obligatorios", () => {
+    const items = buildWorkshopDocNavItems(ctx({ specEngineVersion: "V2" }));
+    assert.deepEqual(optionalIds({ specEngineVersion: "V2" }), ["aem", "use-cases", "ux-ui-guide"]);
+    for (const id of ["benchmark", "brd", "mdd"]) {
+      const item = items.find((i) => i.id === id);
+      assert.ok(item?.required, `${id} debe ser obligatorio`);
+      assert.ok(!item?.optional, `${id} no debe ser opcional`);
+    }
+  });
+
+  it("V1 no marca ningún documento como opcional", () => {
+    assert.deepEqual(optionalIds({ specEngineVersion: "V1" }), []);
+    assert.deepEqual(optionalIds({}), []);
+  });
+
+  it("LEGACY no marca opcionales aunque el motor sea V2", () => {
+    assert.deepEqual(optionalIds({ isLegacyProject: true, projectType: "LEGACY", specEngineVersion: "V2" }), []);
+  });
+});
+
