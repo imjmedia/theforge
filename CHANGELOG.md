@@ -4,6 +4,11 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Fixed — Arquitecto v2 fallaba por `infra.services[].image` con espacios
+
+- En el worker real, el Arquitecto generaba imágenes como `postgres 16` o `postgres:16 (alpine)`; la validación zod las rechazaba y la reparación LLM (que regenera el grafo completo, ~35k tokens) disponía de solo ~22 s del presupuesto de 150 s del primer intento, así que el nodo fallaba por deadline y el job reintentaba el pipeline entero. Ahora `normalizeSystemSpecDraft` repara la imagen de forma determinista (`normalizeInfraImage`: quita comillas/backticks/paréntesis, une `nombre versión` en `nombre:versión`) y lo registra con `onDiscard`. Si no hay arreglo seguro, se deja intacta y zod reporta. Los valores reales que emitió el modelo no se vieron en los logs (truncados); las formas cubiertas son las habituales.
+- Limitación conocida: el primer intento sigue limitado a la mitad de `LANGGRAPH_MDD_V2_ARCHITECT_BUDGET_MS` (300 s); un Arquitecto que tarda ~128 s con otro error de esquema seguiría sin espacio para reparar.
+
 ### Fixed — Gate del MDD rechazaba §5 sin tilde o con tilde descompuesta
 
 - `validateMddStructure` exigía `Lógica` con tilde literal, mientras el extractor de §5 y el gate de entrega aceptan `Logica`. Un encabezado `## 5. Logica y Edge Cases` (o con «ó» descompuesta) se extraía bien pero el gate lo daba por faltante, y el job MDD fallaba y reintentaba el pipeline completo. Ahora el patrón acepta ambas formas y la validación normaliza a NFC. Hipótesis de causa a partir de los logs de producción; no se verificó con el borrador real del job.
