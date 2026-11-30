@@ -4,6 +4,11 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Fixed — Tecnologías del stack (python, react, vite) ya no se tratan como entidades de dominio
+
+- `suggestEntitiesFromProse` tomaba como entidad cualquier bullet de una palabra del BRD/DBGA/MDD, así que listas de stack generaban filas en la matriz CRUD, endpoints «journey core» `/api/v1/python|react|vite` y pantallas `PythonPage`/`ReactPage`/`VitePage`. Ahora descarta nombres de tecnología (`isStackTechName`, singular y plural).
+- Spec nuevo `domain-inventory.util.spec.ts`. Los proyectos ya generados conservan las filas espurias hasta regenerar el inventario/MDD.
+
 ### Fixed — «Regenerar sección N» en proyectos V2 ya no usa el arquitecto LLM de V1
 
 - `runMddRegenerateSectionStream` no tenía rama V2: en un proyecto V2 regenerar §1–§7 ejecutaba los agentes LLM de V1, cuyo texto no actualiza el `SystemSpecGraph` (SSOT) y dejaba MDD y derivados (OpenAPI, schema, SPEC) desalineados. Ahora, en V2, la sección se **recompila desde el grafo persistido de la etapa** (`regenerateMddSectionFromGraph`) y se reemplaza solo esa sección, conservando el resto del MDD actual (ediciones manuales incluidas). No consume tokens y repara de paso un §N corrupto o contaminado. Sin grafo guardado, devuelve un mensaje que remite a «Regenerar MDD».

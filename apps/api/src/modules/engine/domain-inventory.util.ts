@@ -157,6 +157,21 @@ function extractMarkdownSection(md: string, startRe: RegExp): string | null {
   return next >= 0 ? rest.slice(0, next + 1) : rest;
 }
 
+/** Tecnologías del stack: aparecen en listas del BRD/MDD pero no son entidades de negocio. */
+const STACK_TECH_NAMES = new Set([
+  "python", "react", "vite", "fastapi", "django", "flask", "node", "nodejs", "express", "nestjs",
+  "nextjs", "vue", "angular", "svelte", "typescript", "javascript", "docker", "redis", "postgres",
+  "postgresql", "mysql", "mongodb", "pnpm", "npm", "yarn", "tailwind", "prisma", "typeorm",
+  "sqlalchemy", "pydantic", "pytest", "jest", "vitest", "webpack", "kubernetes", "nginx", "spacy",
+  "presidio", "openpyxl", "pymupdf", "apscheduler", "slowapi", "zod", "axios",
+]);
+
+/** True si el candidato es una tecnología del stack (también en plural, p. ej. «pythons»). */
+export function isStackTechName(candidate: string): boolean {
+  const c = candidate.toLowerCase().trim();
+  return STACK_TECH_NAMES.has(c) || (c.endsWith("s") && STACK_TECH_NAMES.has(c.slice(0, -1)));
+}
+
 /** Suggest entity table names from BRD/DBGA prose. */
 export function suggestEntitiesFromProse(...docs: Array<string | null | undefined>): string[] {
   const found = new Set<string>();
@@ -177,7 +192,7 @@ export function suggestEntitiesFromProse(...docs: Array<string | null | undefine
       if (m[1]) found.add(m[1].toLowerCase());
     }
   }
-  return [...found].sort();
+  return [...found].filter((e) => !isStackTechName(e)).sort();
 }
 
 /** Entidades núcleo explícitas en DBGA (CREATE TABLE + keywords canónicos). */
