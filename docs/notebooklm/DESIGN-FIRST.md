@@ -127,6 +127,14 @@ Ver [THEFORGE-INDEX.md §4.3](THEFORGE-INDEX.md#43-figma-semáforo-vs-design-fir
 
 ---
 
+## Coexistencia con The Forge v2 (`SpecEngineVersion.V2`)
+
+- **Motor por defecto:** `resolveDefaultSpecEngineVersion('DESIGN_FIRST')` asigna **`V2`** al crear proyectos `DESIGN_FIRST` (se puede elegir `V1` explícitamente).
+- **Oleadas y handoff:** Cuando el proyecto es `V2`, aplica `DELIVERABLE_WAVES_V2_BY_COMPLEXITY` y el perfil híbrido `minimal-executable` en `GET /projects/:id/export/repo-handoff`.
+- **Documentación v2:** [../v2/ARQUITECTURA-V2.md](../v2/ARQUITECTURA-V2.md) y [../v2/ENTREGABLES-Y-HANDOFF-V2.md](../v2/ENTREGABLES-Y-HANDOFF-V2.md).
+
+---
+
 ## Enlaces útiles
 
 - Módulo API: `apps/api/src/modules/design-first/`

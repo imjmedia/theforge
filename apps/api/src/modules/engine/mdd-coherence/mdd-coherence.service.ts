@@ -21,7 +21,7 @@ export class MddCoherenceService {
   private readonly logger = new Logger(MddCoherenceService.name);
   private readonly staleLogAtByFingerprint = new Map<string, number>();
 
-  /** Evalúa coherencia §3/§4 desde markdown (reemplaza sync Falkor + Cypher). */
+  /** Evalúa coherencia §3/§4 desde markdown. */
   async syncMddAndEvaluate(
     projectId: string,
     stageId: string,

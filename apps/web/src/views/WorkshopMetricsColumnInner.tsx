@@ -1370,6 +1370,7 @@ export function WorkshopMetricsColumnInner({
             projectName={project?.name ?? "Workshop"}
             hasAgentGovernance={hasAgentGovernance}
             hasMdd={!!effectiveMddTrimmed}
+            specEngineVersion={project?.specEngineVersion}
             analyzeReport={analyzeReport}
             onError={(msg) => useWorkshopStore.getState().setError(msg)}
             onSuccess={(msg) => useWorkshopStore.getState().setError(msg)}

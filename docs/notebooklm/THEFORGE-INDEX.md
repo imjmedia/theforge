@@ -32,11 +32,11 @@ flowchart LR
 
 **Validación SDD:** Ver [Entregables y validación SDD](ENTREGABLES-SDD-VALIDACION.md) para la estructura canónica del MDD, el mapeo de documentos (Guía UX/UI, Blueprint, API, Flujos, Infra) con Specification-Driven Development y Architecting Agentic Systems. **Plan 10/10:** mismo doc §6 (plan por fases). §7 estado de implementación: Spec, Tasks, Conformance, Verifier, HITL y orden en UI implementados.
 
-**MCP AriadneSpecs vs Grafo SDD:** El MCP **AriadneSpecs** (código indexado del cliente) es **externo** al monorepo The Forge y se invoca por HTTP desde la API (`THEFORGE_MCP_URL`, JSON-RPC Streamable HTTP). Especificación del servidor: monorepo **Ariadne** (`MCP_HTTPS.md`, `mcp_server_specs.md`, `MCP_AYUDA.md`). El grafo documental SDD vive en **FalkorDB local** (`FALKORDB_SDD_URL`). No son intercambiables. Detalle: [MCP-ARQUITECTURA-THEFORGE.md](MCP-ARQUITECTURA-THEFORGE.md), [integracion-theforge/README.md](integracion-theforge/README.md). Histórico / roadmaps no prioritarios: [../archive/README.md](../archive/README.md).
+**MCP AriadneSpecs vs Grafo v2:** El MCP **AriadneSpecs** (código indexado del cliente) es **externo** al monorepo The Forge y se invoca por HTTP desde la API (`THEFORGE_MCP_URL`, JSON-RPC Streamable HTTP). Especificación del servidor: monorepo **Ariadne** (`MCP_HTTPS.md`, `mcp_server_specs.md`, `MCP_AYUDA.md`). En The Forge **v2**, la fuente estructurada del proyecto es `Stage.systemSpecGraph` en PostgreSQL (el antiguo servicio `theforge-falkor-sdd` es legado/obsoleto). Detalle: [MCP-ARQUITECTURA-THEFORGE.md](MCP-ARQUITECTURA-THEFORGE.md), [integracion-theforge/README.md](integracion-theforge/README.md). Archivo histórico v1: [../historia/v1/README.md](../historia/v1/README.md).
 
-**Etapas como cambios legacy (junio 2026):** Cada cambio es un `Stage` (`ordinal`). **Etapa 1** = línea base **AS-IS** (MDD Inicial vía Ariadne + MDD canónico con inyección §3–§5). **Etapas 2+** = MDD de **cambio** con línea base de la etapa anterior. FalkorDB sincroniza `:LegacyStage` con `DERIVED_FROM`. BRD/To-Be opcionales por etapa (`requireBrdTobeGate`). Detalle: [LEGACY-FLOW-AS-IS-MDD.md](LEGACY-FLOW-AS-IS-MDD.md), [PLAN-BRD-TOBE-MANUAL-PROCESOS-THEFORGE.md](PLAN-BRD-TOBE-MANUAL-PROCESOS-THEFORGE.md). **Integración legacy + producto nuevo (dos equipos):** [LEGACY-NEW-INTEGRATION-GUIDE.md](LEGACY-NEW-INTEGRATION-GUIDE.md) (también en Ayuda Workshop → *Integración Legacy ↔ Nuevo*).
+**Etapas como cambios legacy:** Cada cambio es un `Stage` (`ordinal`). **Etapa 1** = línea base **AS-IS** (MDD Inicial vía Ariadne + MDD canónico con inyección §3–§5). **Etapas 2+** = MDD de **cambio** con línea base de la etapa anterior (`LEGACIES` por defecto en `SpecEngineVersion.V1`). BRD/To-Be opcionales por etapa (`requireBrdTobeGate`). Detalle: [LEGACY-FLOW-AS-IS-MDD.md](LEGACY-FLOW-AS-IS-MDD.md), [../historia/v1/notebooklm/PLAN-BRD-TOBE-MANUAL-PROCESOS-THEFORGE.md](../historia/v1/notebooklm/PLAN-BRD-TOBE-MANUAL-PROCESOS-THEFORGE.md). **Integración legacy + producto nuevo (dos equipos):** [LEGACY-NEW-INTEGRATION-GUIDE.md](LEGACY-NEW-INTEGRATION-GUIDE.md) (también en Ayuda Workshop → *Integración Legacy ↔ Nuevo*).
 
-**MCP servidor The Forge (`@theforge/mcp-server`):** paquete en `packages/mcp-server` que expone la **API Nest** como herramientas MCP (stdio o HTTP); auth `MCP_M2M_SECRET`. Documentación: [THEFORGE-MCP-SERVER.md](THEFORGE-MCP-SERVER.md). No sustituye a AriadneSpecs.
+**MCP servidor The Forge (`@theforge/mcp-server`):** paquete en `packages/mcp-server` que expone la **API Nest** como herramientas MCP (stdio o HTTP) incluyendo herramientas *just-in-time* v2 (`get_entity_contract`, `get_endpoint_contract`, `get_task_context`); auth `MCP_M2M_SECRET`. Documentación: [THEFORGE-MCP-SERVER.md](THEFORGE-MCP-SERVER.md). No sustituye a AriadneSpecs.
 
 **Flujo Workshop agéntico:** Chat → `AgentSupervisor` (etapa activa `Stage`) → ingest MDD a Falkor SDD por `stageId` → evaluador legacy opcional → respuesta puede incluir `evaluatorCritique`. Memoria episódica: `GET /agent-supervisor/episodic/:projectId`. **API REST:** `GET/PATCH /projects/:id` devuelve y acepta `mddContent` / `status` / `precisionScore` / `estimation` **aplanados** desde la etapa principal; `PATCH` admite `stageId` opcional para escribir el MDD en otra etapa.
 
@@ -103,9 +103,9 @@ Lógica de conexión solo en `adapters/` y `llm-config.ts`.
 
 ---
 
-## 4. Semáforo del MDD
+## 4. Semáforo del MDD y de `SystemSpecGraph` (v2)
 
-**Núcleo único:** `evaluateMddSemaphore` en `packages/shared-types/src/semaphore/` (fábrica `buildSemaphoreInputs`, sync `StageSemaphoreSyncService`). Mismas entradas persistidas → panel GET = lista = composite = puerta de entregables (ADR 0007).
+**Núcleo único:** `evaluateMddSemaphore` (v1) y `evaluateSystemSpecSemaphore` (v2) en `packages/shared-types/src/semaphore/` (fábrica `buildSemaphoreInputs`, sync `StageSemaphoreSyncService`). Mismas entradas persistidas → panel GET = lista = composite = puerta de entregables (ADR 0007).
 
 | Pieza | Rol |
 | ----- | --- |
@@ -130,7 +130,7 @@ Invariante: GET/POST `/ai-analysis/estimation` **no escriben** BD. Si BRD u otro
 
 ## 5. Motor de estimación (MXN, México 2026)
 
-- **Conteo:** `countCostDrivers(mdd)` — entidades (§3), pantallas derivadas y endpoints anclados a §4 (única fuente para las tres vías).
+- **Conteo:** `countCostDrivers(mdd)` (v1) y `countCostDriversFromSystemSpec(spec)` (v2) en `packages/business-rules/src/cost-drivers.ts` — entidades, pantallas derivadas y endpoints (única fuente para las tres vías).
 - **Fórmula:** `computeCostEstimation` en `packages/business-rules` — horas base, multiplicadores `TechnicalMetadata`, infra fija, buffer **×1.25** si el color del veredicto ≠ verde; nómina por rol en `totalMxn`.
 - **Tres vías alineadas (RF-21):** panel (`EstimationService`), web (`costCalculator.ts`) y persistido (`ProjectEstimationRecalcService` + `CostCalculatorService`).
 - **Lógica pura; no IA.** Tarifas en `cost-estimation.ts` son zona protegida; cambios de fórmula requieren acuerdo y actualizar CHANGELOG + este índice.
@@ -145,7 +145,7 @@ Invariante: GET/POST `/ai-analysis/estimation` **no escriben** BD. Si BRD u otro
 | ------------------------ | ------------------------------------------------------------------- | --------------------------------------- |
 | **theforge-db**          | PostgreSQL                                                          | `postgres:15-alpine`                    |
 | **theforge-redis-queue** | **Redis dedicado a BullMQ** (cola de cascada `generate-deliverables`; obligatorio en el stack documentado) | `redis:7-alpine`                        |
-| **theforge-falkor-sdd**  | Grafo documental SDD (Cypher, MDD, ingest); **no** es el grafo índice de código TheForge | `falkordb/falkordb:latest`              |
+| ~~theforge-falkor-sdd~~ (obsoleto, ya no activo en docker-compose) | Antes: grafo documental SDD (Cypher, MDD, ingest); **no** es el grafo índice de código TheForge | `falkordb/falkordb:latest`              |
 | **theforge-api**         | NestJS API                                                          | Build multi-stage `apps/api/Dockerfile` |
 | **theforge-web**         | Front estático                                                      | Build `apps/web/Dockerfile` (Nginx)     |
 
@@ -156,7 +156,7 @@ Invariante: GET/POST `/ai-analysis/estimation` **no escriben** BD. Si BRD u otro
 - **Core:** `DATABASE_URL`, `PORT` (opcional)
 - **Cola asíncrona (obligatorio en stack Dokploy/compose de referencia):** `REDIS_URL` (p. ej. `redis://theforge-redis-queue:6379`) para **BullMQ**
 - **IA:** `OPENROUTER_API_KEY` (o `AI_API_KEY` / `OPENAI_API_KEY`), opcional `OPENROUTER_*`; opcional `OPENAI_EMBEDDING_DIM` (dimensión sin probe al arranque)
-- **Grafo SDD:** `FALKORDB_SDD_URL` y/o `FALKORDB_URL` (en Docker: `redis://theforge-falkor-sdd:6379`) — **distinto** del Redis de cola
+- **Grafo SDD:** `FALKORDB_SDD_URL` y/o `FALKORDB_URL` (legado; el servicio `theforge-falkor-sdd` ya no es activo) — **distinto** del Redis de cola
 - **TheForge (opcional, legacy):** `THEFORGE_MCP_URL`, `MCP_AUTH_TOKEN`, `THEFORGE_MCP_TIMEOUT_MS`, `THEFORGE_MCP_ASK_CODEBASE_TIMEOUT_MS` (solo `ask_codebase`; default API 15 min si omites)
 - **Orquestador:** `AGENT_EVALUATOR_LEGACY` (opcional; crítica en respuesta chat)
 
@@ -166,7 +166,7 @@ Detalle TheForge vs IDE vs Falkor: [MCP-ARQUITECTURA-THEFORGE.md](MCP-ARQUITECTU
 
 - **docker-compose.yml:** servicios anteriores; volúmenes para Postgres, Falkor SDD y **Redis de cola** (`theforge_redis_queue_data`).
 - **Builds:** `api` y `web` multi-stage; sin depender del host.
-- **Healthchecks** en `docker-compose` para `db`, `falkor-sdd`, `api`, `web`.
+- **Healthchecks** en `docker-compose` para `db`, `api`, `web`.
 
 Cualquier nuevo servicio o variable debe reflejarse en `docker-compose.yml` y en `.env.example`.
 
@@ -174,17 +174,20 @@ Cualquier nuevo servicio o variable debe reflejarse en `docker-compose.yml` y en
 
 ## 7. Base de datos (Prisma)
 
-Modelos principales: **Project** (entregables globales: SPEC, Blueprint, API, Infra, etc.; sin MDD monolítico), **Stage** (`mddContent`, semáforo `status`, `precisionScore`, `workflowStatus`, `estimation` 1:1), **Session** (`chatLog`, `contextStep`). **Estimation** cuelga de **Stage** (`stageId`). Enum **Status** (semáforo SDD): ROJO, AMARILLO, VERDE. Resumen visual y API: [STAGE-SDD.md](STAGE-SDD.md). Detalle Prisma en `blueprint.md` §2 y migración `packages/database/migrations/*stage_sdd*`.
+Modelos principales: **Project** (`specEngineVersion: V1 | V2`, entregables globales), **Stage** (`mddContent`, `systemSpecGraph`, `designSpec`, `architectureGraph`, semáforo `status`, `precisionScore`, `workflowStatus`, `estimation` 1:1), **Session** (`chatLog`, `contextStep`). **Estimation** cuelga de **Stage** (`stageId`). Enum **Status** (semáforo SDD): ROJO, AMARILLO, VERDE. Resumen visual y API: [STAGE-SDD.md](STAGE-SDD.md). Detalle en `packages/database/schema.prisma` y migración `20261129120000_spec_engine_v2`.
 
 ---
 
 ## 8. Checklist de verificación (Principal Engineer)
 
 - [ ] IA: Solo OpenRouter + factory; adapters solo en `ai/adapters/`; sin SDKs de LLM en servicios de negocio.
-- [ ] Semáforo: Reglas ROJO/AMARILLO/VERDE implementadas y usadas antes de generar código.
+- [ ] Coexistencia `V1` / `V2`: `mdd-graph-v2` (4 nodos + `SystemSpecGraph` + compiladores deterministas) para proyectos `V2`; pipeline `mdd-graph` para `V1`.
+- [ ] Semáforo: Reglas ROJO/AMARILLO/VERDE (`evaluateMddSemaphore` / `evaluateSystemSpecSemaphore`) implementadas y usadas antes de generar código.
 - [ ] Estimación: Fórmula y tarifas únicas en `packages/business-rules` (consumidas por API y web).
-- [ ] Docker: `docker-compose` con api, web, db, **Redis cola (BullMQ)**, Falkor SDD; Dockerfiles multi-stage; env documentados (`.env.example`).
+- [ ] Docker: `docker-compose` con api, web, db, **Redis cola (BullMQ)**; Dockerfiles multi-stage; env documentados (`.env.example`).
 
 ---
 
-*Corpus «The Forge - by Kreo» — NotebookLM sync 2026-06-10 (pnpm). Rutas relativas al monorepo `theforge`.*
+*Corpus «The Forge - by Kreo» — actualizado 2026-11-29 para The Forge v2.*
+
+> **Coexistencia v1/v2:** ver [../v2/ARQUITECTURA-V2.md](../v2/ARQUITECTURA-V2.md) y [evaluacion-modelos-frontera-y-plan-reingenieria-2026-11.md](../reingeniería/evaluacion-modelos-frontera-y-plan-reingenieria-2026-11.md).

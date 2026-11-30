@@ -31,6 +31,8 @@ export interface BuildMddEvalDepsInput {
    * salidas cacheadas de un modelo o prompt anterior.
    */
   disableNodeCache?: boolean;
+  /** Motor de especificación para los proyectos temporales del eval (`V1` o `V2`). */
+  specEngineVersion?: "V1" | "V2";
 }
 
 /** Tope de filas de `TokenUsage` leídas por caso (un caso hace decenas de llamadas, no miles). */
@@ -68,6 +70,7 @@ export function buildMddEvalDeps(input: BuildMddEvalDepsInput): MddEvalRunnerDep
           groupId,
           name: `eval-mdd-${evalCase.id}-${Date.now()}`,
           complexity: evalCase.complexity,
+          ...(input.specEngineVersion ? { specEngineVersion: input.specEngineVersion } : {}),
           stages: {
             create: {
               ordinal: 1,

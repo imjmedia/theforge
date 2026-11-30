@@ -38,3 +38,18 @@ describe("complexityTabs / projectType helpers", () => {
     assert.equal(isTabVisibleForComplexity("design-screens", "HIGH", { projectType: ProjectTypeEnum.enum.NEW }), false);
   });
 });
+
+describe("specEngineVersion V2", () => {
+  const hidden = ["blueprint", "architecture", "logic-flows", "agent-governance"] as const;
+  const kept = ["spec", "mdd", "api-contracts", "tasks", "adrs", "ui-screens", "brd", "use-cases", "user-stories", "ux-ui-guide", "aem", "integration", "handoff-spec"] as const;
+  it("V2 oculta prosa técnica v1 y mantiene el resto", () => {
+    for (const t of hidden) assert.equal(isTabVisibleForComplexity(t, "HIGH", { specEngineVersion: "V2" }), false);
+    for (const t of kept) assert.equal(isTabVisibleForComplexity(t, "HIGH", { specEngineVersion: "V2" }), true);
+  });
+  it("V1 y undefined conservan reglas", () => {
+    for (const t of hidden) {
+      assert.equal(isTabVisibleForComplexity(t, "HIGH", { specEngineVersion: "V1" }), true);
+      assert.equal(isTabVisibleForComplexity(t, "HIGH"), true);
+    }
+  });
+});

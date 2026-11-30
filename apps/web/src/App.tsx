@@ -54,6 +54,7 @@ import {
   isLegacy,
   ProjectTypeEnum,
   type ProjectType,
+  type SpecEngineVersion,
 } from "@theforge/shared-types";
 import { parseApiErrorPayloadFromResponse } from "./utils/httpError";
 import { DESIGN_FIRST_DISABLED_USER_MESSAGE } from "./utils/project-mode-labels";
@@ -100,6 +101,7 @@ interface Project {
   uxDesignSource?: string | null;
   hasUxTeam: boolean;
   projectType?: ProjectType;
+  specEngineVersion?: SpecEngineVersion;
   visibility?: "PRIVATE" | "SHARED";
   theforgeProjectId?: string | null;
   createdAt: string;
@@ -364,6 +366,7 @@ export default function App() {
       approach?: "DOMAIN_FIRST" | "UX_FIRST",
       uxDesignSource?: string,
       projectType: ProjectType = ProjectTypeEnum.enum.NEW,
+      specEngineVersion: SpecEngineVersion = "V2",
     ) => {
       const trimmed = name.trim();
       if (!trimmed) throw new Error("Nombre vacío");
@@ -379,6 +382,7 @@ export default function App() {
             uxDesignSource: uxDesignSource || null,
             hasUxTeam: effectiveApproach === "UX_FIRST",
             projectType,
+            specEngineVersion,
             groupId,
           }),
         });
@@ -427,6 +431,7 @@ export default function App() {
           name: source.name,
           hasUxTeam: false,
           projectType: ProjectTypeEnum.enum.LEGACY,
+          specEngineVersion: "V1",
           theforgeProjectId: source.id,
         }),
       });
@@ -1632,6 +1637,7 @@ export default function App() {
                           precisionScore={p.precisionScore}
                           approach={p.approach}
                           projectType={p.projectType}
+                          specEngineVersion={p.specEngineVersion}
                           visibility={p.visibility}
                           selected={selectedProjectIds.includes(p.id)}
                           selectable

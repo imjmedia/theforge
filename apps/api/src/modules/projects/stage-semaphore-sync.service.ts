@@ -1,4 +1,6 @@
 import { Injectable, Logger } from "@nestjs/common";
+import { createHash } from "node:crypto";
+import { evaluateSystemSpecSemaphore, systemSpecGraphSchema } from "@theforge/shared-types";
 import { ConformanceService } from "../engine/conformance.service.js";
 import { PrismaService } from "../../prisma/prisma.service.js";
 import { buildSemaphoreInputs } from "../ai-analysis/estimation/semaphore-inputs.factory.js";
@@ -37,22 +39,37 @@ export class StageSemaphoreSyncService {
     const sid = stageId.trim();
     if (!pid || !sid) return null;
 
-    const content =
-      opts?.content ??
-      (await this.prisma.stage.findUnique({ where: { id: sid }, select: { mddContent: true } }))?.mddContent ??
-      "";
+    const stageMeta = await this.prisma.stage.findUnique({
+      where: { id: sid },
+      select: { mddContent: true, systemSpecGraph: true },
+    });
+    const content = opts?.content ?? stageMeta?.mddContent ?? "";
+    const parsedSystemSpec =
+      stageMeta?.systemSpecGraph != null
+        ? systemSpecGraphSchema.safeParse(stageMeta.systemSpecGraph)
+        : null;
     const auditorGaps =
       opts?.auditorGaps ??
       (await this.estimation.resolveAuditorGapsForPersisted(pid, sid, content));
 
     const run = async (): Promise<StageSemaphoreSyncResult | null> => {
-      const built = await buildSemaphoreInputs(this.prisma, this.conformance, {
-        projectId: pid,
-        stageId: sid,
-        content,
-        source: "persisted",
-        auditorGaps,
-      });
+      const built = parsedSystemSpec?.success
+        ? (() => {
+            const verdict = evaluateSystemSpecSemaphore(parsedSystemSpec.data, {
+              source: "persisted",
+            });
+            const inputsHash = createHash("sha256")
+              .update(JSON.stringify(parsedSystemSpec.data))
+              .digest("hex");
+            return { verdict, inputsHash };
+          })()
+        : await buildSemaphoreInputs(this.prisma, this.conformance, {
+            projectId: pid,
+            stageId: sid,
+            content,
+            source: "persisted",
+            auditorGaps,
+          });
       const { verdict, inputsHash } = built;
       const liveStatus = verdict.status as SemaphoreStatusLive;
       const precisionScore = Math.min(100, Math.max(0, Math.round(verdict.headline)));
@@ -128,6 +145,7 @@ export class StageSemaphoreSyncService {
         mddContent: content || null,
         infraContent: project?.infraContent ?? null,
         status: dbStatus,
+        systemSpecGraph: parsedSystemSpec?.success ? parsedSystemSpec.data : undefined,
       });
 
       this.logger.log(

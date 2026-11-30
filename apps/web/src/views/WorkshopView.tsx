@@ -1747,6 +1747,7 @@ export default function WorkshopView({
     const tabOpts = {
       projectType: pt as "NEW" | "LEGACY",
       legacyStageOrdinal: activeWorkshopStage?.ordinal ?? 1,
+      specEngineVersion: (project as { specEngineVersion?: "V1" | "V2" }).specEngineVersion,
     };
     if (isTabVisibleForComplexity(centralPanel as WorkshopDocTab, "MEDIUM", tabOpts)) return;
     setCentralPanel(pt === "LEGACY" ? "mdd" : "spec");

@@ -9,6 +9,7 @@ import { DiscoveryService } from "../ai/discovery.service.js";
 import { Command, isGraphInterrupt } from "@langchain/langgraph";
 import { createDbgaGraph } from "./graph/dbga-graph.js";
 import { createMddGraph, createMddGraphWithManager } from "./graph/mdd-graph.js";
+import { createMddGraphV2 } from "./graph/mdd-graph-v2.js";
 import { defaultDBGAState, type DBGAState } from "./state/index.js";
 import { defaultMDDState, type MDDState, type MDDStateType } from "./state/index.js";
 import type { AuditorUnavailableReason } from "./state/mdd-state.schema.js";
@@ -72,7 +73,7 @@ import { contentIncludesVisionBlock, peelDocumentBodyForPersist, type AuditorOut
 import { formatVisionContextBlock, mergeUserTextWithVisionBlock } from "../ai/utils/vision-context.util.js";
 import { markdownToMddStructured } from "./utils/mdd-markdown-to-structured.js";
 import { HumanMessage } from "@langchain/core/messages";
-import { createDbgaLLM } from "./llm/create-dbga-llm.js";
+import { createDbgaLLM, createDbgaLLMFromRuntime, createMddAuditorLLM } from "./llm/create-dbga-llm.js";
 import { resolveMddRuntimeWithPreflight } from "./llm/mdd-llm-preflight.util.js";
 import { AIFactory } from "../ai/ai.factory.js";
 import { getRequestUserId } from "../../common/request-user.store.js";
@@ -1263,6 +1264,76 @@ export class AiAnalysisService {
     });
   }
 
+  /** Pipeline MDD v2 (4 nodos) para proyectos con `specEngineVersion === "V2"`. */
+  private async *runMddPipelineStreamV2(
+    dbgaContent: string,
+    projectId: string,
+    stageId: string | null | undefined,
+    signal: AbortSignal | undefined,
+  ): AsyncGenerator<StreamProgressEvent, void, undefined> {
+    try {
+      const p = await this.prisma.project.findUnique({
+        where: { id: projectId },
+        include: { stages: { orderBy: { ordinal: "asc" } } },
+      });
+      if (!p) {
+        yield { type: "error", message: "Proyecto no encontrado." };
+        return;
+      }
+      const route = await this.agentSupervisor.resolveRouteFromProject(p, stageId);
+      const targetStageId = route.stageId?.trim();
+      const stage = targetStageId
+        ? await this.prisma.stage.findUnique({ where: { id: targetStageId }, select: { brdContent: true } })
+        : null;
+      const userId = await this.resolveUserId(projectId);
+      const runtime = await resolveMddRuntimeWithPreflight(this.aiFactory, userId);
+      const llm = createDbgaLLMFromRuntime(runtime);
+      const auditorLlm = await createMddAuditorLLM(this.aiFactory, userId);
+      const nodeStart = createMddNodeStartTracker();
+      const graph = createMddGraphV2({ llm, auditorLlm, onNodeStart: nodeStart.onNodeStart });
+      const final = await graph.invoke(
+        {
+          dbgaContent: dbgaContent.trim() || "(Sin Benchmark.)",
+          brdContent: stage?.brdContent?.trim() || undefined,
+          autonomous: true,
+        },
+        { recursionLimit: LANGGRAPH_RECURSION_LIMIT, ...(signal ? { signal } : {}) },
+      );
+      for (const node of ["clarifier", "architect_structured", "deterministic_compiler", "domain_auditor"]) {
+        yield buildMddStreamProgressEvent(node, "done");
+      }
+      if (final.lastStepFailed || !final.systemSpecGraph) {
+        yield {
+          type: "error",
+          message: final.lastStepFailed?.error ?? "El pipeline v2 no produjo un SystemSpecGraph.",
+        };
+        return;
+      }
+      const markdown = (final.mddDraft ?? "").trim();
+      if (targetStageId) {
+        await this.prisma.stage.update({
+          where: { id: targetStageId },
+          data: {
+            systemSpecGraph: final.systemSpecGraph as unknown as object,
+            architectureGraph: final.architectureGraph as unknown as object,
+            mddContent: markdown,
+            specContent: final.specContent ?? null,
+          },
+        });
+      }
+      yield {
+        type: "done",
+        markdown,
+        auditorFeedback: final.auditorFeedback?.trim() || undefined,
+        auditorScore: typeof final.auditorScore === "number" ? final.auditorScore : undefined,
+        auditorRan: final.auditorRan === true,
+      };
+    } catch (err) {
+      const formatted = formatDbgaStreamError(err, "mdd");
+      yield { type: "error", message: formatted.message, code: formatted.code };
+    }
+  }
+
   private async *runMddPipelineStream(
     dbgaContent: string,
     projectId: string | undefined,
@@ -1270,6 +1341,16 @@ export class AiAnalysisService {
     clientMddContent: string | undefined,
     signal: AbortSignal | undefined,
   ): AsyncGenerator<StreamProgressEvent, void, undefined> {
+    if (projectId?.trim()) {
+      const engine = await this.prisma.project.findUnique({
+        where: { id: projectId.trim() },
+        select: { specEngineVersion: true },
+      });
+      if (engine?.specEngineVersion === "V2") {
+        yield* this.runMddPipelineStreamV2(dbgaContent, projectId.trim(), stageId, signal);
+        return;
+      }
+    }
     let estimationStage: string | undefined;
     let brdContent: string | null = null;
     let preservedGovernance: string | null = null;
@@ -1531,6 +1612,19 @@ export class AiAnalysisService {
     signal: AbortSignal | undefined,
   ): AsyncGenerator<StreamMddManagerEvent, void, undefined> {
     this.logger.log(`[MDD stream/manager] start projectId=${projectId} initialMessage=${initialMessage ? "(presente)" : "(vacío)"} mddDraftLen=${(initialMddDraft ?? "").length}`);
+    const engine = await this.prisma.project
+      .findUnique({ where: { id: projectId }, select: { specEngineVersion: true } })
+      .catch(() => null);
+    if (engine?.specEngineVersion === "V2") {
+      for await (const ev of this.runMddPipelineStreamV2(dbgaContent, projectId, stageIdFromClient, signal)) {
+        if (ev.type === "done") {
+          yield { ...ev, persistedOnServer: true } as StreamMddManagerEvent;
+        } else {
+          yield ev as StreamMddManagerEvent;
+        }
+      }
+      return;
+    }
 
     const checkpointer = await this.checkpointerService.getCheckpointer();
     if (!checkpointer) {

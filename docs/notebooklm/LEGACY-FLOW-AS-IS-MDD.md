@@ -156,7 +156,7 @@ Desactivar: `LEGACY_SDD_INDEX_GATE=0`.
 - [LEGACY-EVIDENCE-CONTEXT.md](LEGACY-EVIDENCE-CONTEXT.md) — contexto evidencia-first / semantic_search.
 - [integracion-theforge/SPEC-MCP-001-THEFORGE.md](integracion-theforge/SPEC-MCP-001-THEFORGE.md) — contrato MCP.
 - [integracion-theforge/HERRAMIENTAS-MCP-THEFORGE.md](integracion-theforge/HERRAMIENTAS-MCP-THEFORGE.md) — catálogo tools.
-- [PLAN-BRD-TOBE-MANUAL-PROCESOS-THEFORGE.md](PLAN-BRD-TOBE-MANUAL-PROCESOS-THEFORGE.md) — gates BRD/To-Be (plan + estado).
+- [../historia/v1/notebooklm/PLAN-BRD-TOBE-MANUAL-PROCESOS-THEFORGE.md](../historia/v1/notebooklm/PLAN-BRD-TOBE-MANUAL-PROCESOS-THEFORGE.md) — gates BRD/To-Be (plan histórico).
 
 ---
 

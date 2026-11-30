@@ -4,6 +4,7 @@ import {
   isLegacy,
   ProjectTypeEnum,
   type ProjectType,
+  type SpecEngineVersion,
 } from "@theforge/shared-types";
 
 export type WorkshopDocTab =
@@ -36,6 +37,15 @@ export type WorkshopDocTab =
 /** Alias web del tipo de proyecto (SSOT: `@theforge/shared-types`). */
 export type ProjectTypeForTabs = ProjectType;
 
+export interface TabVisibilityOpts {
+  projectType?: ProjectTypeForTabs;
+  legacyStageOrdinal?: number;
+  specEngineVersion?: SpecEngineVersion;
+}
+
+/** Pestañas de prosa técnica v1 redundantes en motor V2. */
+const V2_HIDDEN_TABS: WorkshopDocTab[] = ["blueprint", "architecture", "logic-flows", "agent-governance"];
+
 /** Etapa 1 = AS-IS/baseline; etapa 2+ = modificación (solo MDD de cambio). */
 export function isLegacyModificationStage(
   projectType: ProjectTypeForTabs | undefined,
@@ -57,7 +67,7 @@ export function isLegacyModificationStage(
 export function isTabVisibleForComplexity(
   tab: WorkshopDocTab,
   complexity: "LOW" | "MEDIUM" | "HIGH" | undefined,
-  opts?: { projectType?: ProjectTypeForTabs; legacyStageOrdinal?: number },
+  opts?: TabVisibilityOpts,
 ): boolean {
   const c = complexity ?? "HIGH";
   const pt: ProjectTypeForTabs = opts?.projectType ?? ProjectTypeEnum.enum.NEW;
@@ -91,6 +101,8 @@ export function isTabVisibleForComplexity(
   // modelando bien la integración; el LEGACY (brownfield) corrobora el impacto. Visible en ambos
   // lados, igual que la pestaña Integración.
   if (tab === "handoff-spec") return true;
+
+  if (opts?.specEngineVersion === "V2" && !isLegacy(pt) && V2_HIDDEN_TABS.includes(tab)) return false;
 
   // Pantallas: gate principal en shouldShowUiScreensTab (MCP, contenido o detectWebSurfaces).
   // A nivel de complejidad no se oculta; buildWorkshopDocNavItems omite visible() para ui-screens.
@@ -138,7 +150,7 @@ export function isTabVisibleForComplexity(
 export function centralPanelHiddenForComplexity(
   panel: string,
   complexity: "LOW" | "MEDIUM" | "HIGH" | undefined,
-  opts?: { projectType?: ProjectTypeForTabs; legacyStageOrdinal?: number },
+  opts?: TabVisibilityOpts,
 ): boolean {
   return !isTabVisibleForComplexity(panel as WorkshopDocTab, complexity, opts);
 }

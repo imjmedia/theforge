@@ -8,6 +8,7 @@ import { LEGACY_TOOLS, createLegacyHandlers } from "./legacy.tools.js";
 import { MARKDOWN_TOOLS, createMarkdownHandlers } from "./markdown.tools.js";
 import { ORCHESTRATOR_TOOLS, createOrchestratorHandlers } from "./orchestrator.tools.js";
 import { PROJECT_TOOLS, createProjectHandlers } from "./project.tools.js";
+import { SYSTEM_SPEC_TOOLS, createSystemSpecHandlers } from "./system-spec.tools.js";
 
 /** Manifiesto MCP completo: dominios core + grupos + etapas (incluidos en PROJECT_TOOLS). */
 export function buildMcpTools(): McpTool[] {
@@ -19,6 +20,7 @@ export function buildMcpTools(): McpTool[] {
     ...LEGACY_TOOLS,
     ...INTEGRATION_TOOLS,
     ...MARKDOWN_TOOLS,
+    ...SYSTEM_SPEC_TOOLS,
   ];
 }
 
@@ -33,6 +35,7 @@ export function buildMcpHandlers(api: McpApiClient): Record<string, McpHandler> 
     ...createLegacyHandlers(api),
     ...createIntegrationHandlers(api),
     ...createMarkdownHandlers(api),
+    ...createSystemSpecHandlers(api),
     ...createProjectGroupHandlers({ get, post, patch, delete: del }),
     ...createProjectStageHandlers({ get, post, patch }),
   };

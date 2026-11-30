@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { FolderGit2, Loader2, CheckCircle2, AlertCircle, AlertTriangle } from "lucide-react";
-import type { SddAnalyzeReport } from "@theforge/shared-types";
+import type { HandoffProfile, SddAnalyzeReport, SpecEngineVersion } from "@theforge/shared-types";
 import {
   Dialog,
   DialogContent,
@@ -21,6 +21,7 @@ interface LlevarAlRepoWizardDialogProps {
   projectName: string;
   hasAgentGovernance: boolean;
   hasMdd: boolean;
+  specEngineVersion?: SpecEngineVersion;
   analyzeReport?: SddAnalyzeReport | null;
   onError?: (message: string) => void;
   onSuccess?: (message: string) => void;
@@ -36,16 +37,24 @@ export function LlevarAlRepoWizardDialog({
   projectName,
   hasAgentGovernance,
   hasMdd,
+  specEngineVersion = "V1",
   analyzeReport: analyzeReportProp,
   onError,
   onSuccess,
 }: LlevarAlRepoWizardDialogProps) {
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState<"intro" | "done">("intro");
+  const [profile, setProfile] = useState<HandoffProfile>(
+    specEngineVersion === "V2" ? "minimal-executable" : "legacy-full",
+  );
   const [analyzeReport, setAnalyzeReport] = useState<SddAnalyzeReport | null>(
     analyzeReportProp ?? null,
   );
   const [analyzeLoading, setAnalyzeLoading] = useState(false);
+
+  useEffect(() => {
+    setProfile(specEngineVersion === "V2" ? "minimal-executable" : "legacy-full");
+  }, [open, specEngineVersion]);
 
   useEffect(() => {
     if (analyzeReportProp) setAnalyzeReport(analyzeReportProp);
@@ -85,10 +94,14 @@ export function LlevarAlRepoWizardDialog({
     }
     setBusy(true);
     try {
-      const result = await downloadRepoHandoffFromApi(projectId, projectName);
+      const result = await downloadRepoHandoffFromApi(projectId, projectName, profile);
       if (result.ok) {
         setStep("done");
-        onSuccess?.("✅ ZIP repo-handoff descargado (spec-kit + gobernanza reconciliada)");
+        onSuccess?.(
+          profile === "minimal-executable"
+            ? "✅ ZIP repo-handoff descargado (minimalista híbrido v2)"
+            : "✅ ZIP repo-handoff descargado (spec-kit + gobernanza reconciliada)",
+        );
       } else {
         onError?.(result.error ?? "No se pudo generar el bundle de handoff.");
       }
@@ -159,35 +172,113 @@ export function LlevarAlRepoWizardDialog({
                 <span>{analyzeReport?.summary.headline}</span>
               </div>
             ) : null}
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium text-[var(--foreground)]">Perfil de handoff</p>
+              <div
+                className="grid gap-2 sm:grid-cols-2"
+                role="radiogroup"
+                aria-label="Perfil de handoff"
+              >
+                {(
+                  [
+                    {
+                      value: "minimal-executable",
+                      title: "Minimalista híbrido v2",
+                      description: "contratos + AGENTS.md ≤60L + MCP",
+                    },
+                    {
+                      value: "legacy-full",
+                      title: "Completo v1",
+                      description: "spec-kit + docs/sdd + gobernanza",
+                    },
+                  ] as const
+                ).map((option) => {
+                  const active = profile === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      disabled={busy}
+                      onClick={() => setProfile(option.value)}
+                      className={cn(
+                        "flex flex-col items-start gap-0.5 rounded-lg border px-3 py-2 text-left transition-colors",
+                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
+                        active
+                          ? "border-[var(--primary)] bg-[color-mix(in_oklch,var(--primary)_8%,var(--card))]"
+                          : "border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]/45",
+                      )}
+                    >
+                      <span className="text-xs font-semibold text-[var(--foreground)]">
+                        {option.title}
+                      </span>
+                      <span className="text-[11px] leading-tight text-[var(--foreground-muted)]">
+                        {option.description}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <p className="font-medium">El ZIP incluye:</p>
-            <ul className="list-disc space-y-1 pl-5 text-[color-mix(in_oklch,var(--foreground)_90%,var(--muted-foreground))]">
-              <li>
-                <code className="text-xs">.specify/memory/constitution.md</code> (MDD)
-              </li>
-              <li>
-                <code className="text-xs">specs/NNN-slug/</code> — spec, plan, tasks, contracts…
-              </li>
-              <li>
-                <code className="text-xs">IMPLEMENT.md</code> +{" "}
-                <code className="text-xs">THEFORGE-DOC-CONSUMPTION-GUIDE.md</code>
-              </li>
-              {hasAgentGovernance ? (
-                <li>
-                  Gobernanza multi-target: <code className="text-xs">install-targets/</code>,{" "}
-                  <code className="text-xs">PROMPT-INICIAL.{"{ide}"}.md</code>, rules/skills
-                </li>
-              ) : (
-                <li className="flex items-start gap-1.5 text-[var(--warning)]">
-                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-                  Gobernanza IA no generada — opcional pero recomendada
-                </li>
-              )}
-            </ul>
-            <p className="text-xs text-[color-mix(in_oklch,var(--foreground)_85%,var(--muted-foreground))]">
-              Descomprime en la raíz del repo destino. Pega{" "}
-              <code className="text-[10px]">PROMPT-INICIAL.{"{tu-ide}"}.md</code> en sesión 0 (índice en{" "}
-              <code className="text-[10px]">PROMPT-INICIAL.md</code>).
-            </p>
+            {profile === "minimal-executable" ? (
+              <>
+                <ul className="list-disc space-y-1 pl-5 text-[color-mix(in_oklch,var(--foreground)_90%,var(--muted-foreground))]">
+                  <li>
+                    <code className="text-xs">AGENTS.md</code> compacto (≤60 líneas) con comandos y
+                    rutas de contratos
+                  </li>
+                  <li>
+                    Contratos ejecutables: <code className="text-xs">contracts/schema.sql</code> /{" "}
+                    <code className="text-xs">prisma/schema.prisma</code> y{" "}
+                    <code className="text-xs">contracts/openapi.yaml</code>
+                  </li>
+                  <li>
+                    <code className="text-xs">SPEC.md</code> +{" "}
+                    <code className="text-xs">TASKS.json</code> + configuración MCP (sin{" "}
+                    <code className="text-xs">docs/sdd/</code> extenso)
+                  </li>
+                </ul>
+                <p className="text-xs text-[color-mix(in_oklch,var(--foreground)_85%,var(--muted-foreground))]">
+                  Descomprime en la raíz del repo destino y abre el proyecto con tu agente IDE
+                  usando <code className="text-[10px]">AGENTS.md</code> y MCP.
+                </p>
+              </>
+            ) : (
+              <>
+                <ul className="list-disc space-y-1 pl-5 text-[color-mix(in_oklch,var(--foreground)_90%,var(--muted-foreground))]">
+                  <li>
+                    <code className="text-xs">.specify/memory/constitution.md</code> (MDD)
+                  </li>
+                  <li>
+                    <code className="text-xs">specs/NNN-slug/</code> — spec, plan, tasks,
+                    contracts…
+                  </li>
+                  <li>
+                    <code className="text-xs">IMPLEMENT.md</code> +{" "}
+                    <code className="text-xs">THEFORGE-DOC-CONSUMPTION-GUIDE.md</code>
+                  </li>
+                  {hasAgentGovernance ? (
+                    <li>
+                      Gobernanza multi-target: <code className="text-xs">install-targets/</code>,{" "}
+                      <code className="text-xs">PROMPT-INICIAL.{"{ide}"}.md</code>, rules/skills
+                    </li>
+                  ) : (
+                    <li className="flex items-start gap-1.5 text-[var(--warning)]">
+                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                      Gobernanza IA no generada — opcional pero recomendada
+                    </li>
+                  )}
+                </ul>
+                <p className="text-xs text-[color-mix(in_oklch,var(--foreground)_85%,var(--muted-foreground))]">
+                  Descomprime en la raíz del repo destino. Pega{" "}
+                  <code className="text-[10px]">PROMPT-INICIAL.{"{tu-ide}"}.md</code> en sesión 0
+                  (índice en <code className="text-[10px]">PROMPT-INICIAL.md</code>).
+                </p>
+              </>
+            )}
           </div>
         ) : (
           <div className="flex items-center gap-2 text-sm text-[var(--success)]">

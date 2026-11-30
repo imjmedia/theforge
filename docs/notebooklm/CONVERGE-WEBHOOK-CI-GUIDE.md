@@ -36,7 +36,7 @@ Evento `theforge.converge` con `conformanceGaps`, `convergeSection`, `suggestedT
 
 ## Plan de referencia
 
-- `docs/plans/PLAN-BROWNFIELD-P1-P2-P3.md` (P2.5, D3)
+- [../historia/v1/plans/PLAN-BROWNFIELD-P1-P2-P3.md](../historia/v1/plans/PLAN-BROWNFIELD-P1-P2-P3.md) (P2.5, D3)
 
 ## Cadena Ariadne (reindex automático)
 

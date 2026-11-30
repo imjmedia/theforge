@@ -22,7 +22,9 @@ import {
   detectWebSurfaces,
   compilePagToApiContractsMarkdown,
   renderDesignPantallasMarkdown,
+  systemSpecGraphSchema,
 } from "@theforge/shared-types";
+import { compileUnifiedUseCasesAndStoriesMarkdown } from "./v2-commercial-views.util.js";
 import { loadProjectBorrador, hasBorradorContent } from "../ai-analysis/phase0/phase0-load-borrador.util.js";
 import { phase0ToMarkdown } from "../ai-analysis/phase0/phase0-to-markdown.js";
 import { cleanDocumentContent } from "../sessions/document-content.util.js";
@@ -640,6 +642,7 @@ export class ProjectDeliverableGeneratorsService {
       infraContent: updated.infraContent ?? project.infraContent ?? null,
       status: freshStage.status,
       consolidatedTaskCount: quality.taskCount,
+      systemSpecGraph: freshStage.systemSpecGraph,
     }).catch((e) =>
       this.logger.warn(
         `[Tasks] post-consolidation recalc: ${e instanceof Error ? e.message : String(e)}`,
@@ -862,8 +865,24 @@ export class ProjectDeliverableGeneratorsService {
   }
 
 
+  private tryCompileV2UseCasesAndStories(project: Awaited<ReturnType<typeof loadAccessibleProjectWithStages>>): string | null {
+    if (project.specEngineVersion !== "V2") return null;
+    const stage = pickPrimaryStage(project.stages ?? []);
+    if (!stage?.systemSpecGraph) return null;
+    const parsed = systemSpecGraphSchema.safeParse(stage.systemSpecGraph);
+    if (!parsed.success) return null;
+    return cleanDocumentContent(
+      compileUnifiedUseCasesAndStoriesMarkdown(parsed.data, {
+        fallbackUseCases: project.useCasesContent,
+        fallbackUserStories: project.userStoriesContent,
+      }),
+    );
+  }
+
   async generateUseCasesPreview(projectId: string): Promise<{ content: string }> {
   const project = await loadAccessibleProjectWithStages(this.prisma, projectId);
+  const v2Compiled = this.tryCompileV2UseCasesAndStories(project);
+  if (v2Compiled) return { content: v2Compiled };
   const opts =
     (await this.resolveLegacyGenerateOptions(project)) ??
     this.buildDomainCascadeGenerateOptions(project);
@@ -878,6 +897,12 @@ export class ProjectDeliverableGeneratorsService {
   async generateUseCases(projectId: string, signal?: AbortSignal, gapsFeedback?: string | null) {
   this.throwIfAborted(signal);
   const project = await loadAccessibleProjectWithStages(this.prisma, projectId);
+  const v2Compiled = this.tryCompileV2UseCasesAndStories(project);
+  if (v2Compiled) {
+    const updated = await this.projects.update(projectId, { useCasesContent: v2Compiled });
+    this.notifyPluginAfterDocumentPersist("use-cases", projectId, updated.useCasesContent ?? v2Compiled);
+    return updated;
+  }
   const baseOpts =
     (await this.resolveLegacyGenerateOptions(project)) ??
     this.buildDomainCascadeGenerateOptions(project);
@@ -899,6 +924,8 @@ export class ProjectDeliverableGeneratorsService {
 
   async generateUserStoriesPreview(projectId: string): Promise<{ content: string }> {
   const project = await loadAccessibleProjectWithStages(this.prisma, projectId);
+  const v2Compiled = this.tryCompileV2UseCasesAndStories(project);
+  if (v2Compiled) return { content: v2Compiled };
   const intOpts = await this.buildIntegrationGenerateOptions(projectId);
   const domainOpts = this.buildDomainCascadeGenerateOptions(project);
   const content = await this.ai.generateUserStories(
@@ -914,6 +941,12 @@ export class ProjectDeliverableGeneratorsService {
   async generateUserStories(projectId: string, signal?: AbortSignal, gapsFeedback?: string | null) {
   this.throwIfAborted(signal);
   const project = await loadAccessibleProjectWithStages(this.prisma, projectId);
+  const v2Compiled = this.tryCompileV2UseCasesAndStories(project);
+  if (v2Compiled) {
+    const updated = await this.projects.update(projectId, { userStoriesContent: v2Compiled });
+    this.notifyPluginAfterDocumentPersist("user-stories", projectId, updated.userStoriesContent ?? v2Compiled);
+    return updated;
+  }
   const intOpts = await this.buildIntegrationGenerateOptions(projectId);
   const domainOpts = this.buildDomainCascadeGenerateOptions(project);
   const hookOpts = this.withHookGenerateOpts(
@@ -1498,6 +1531,7 @@ export class ProjectDeliverableGeneratorsService {
     mddContent: pipelineResult.sanitizedMdd,
     infraContent: project.infraContent ?? null,
     status: pipelineResult.status,
+    systemSpecGraph: stage.systemSpecGraph,
   });
   }
 

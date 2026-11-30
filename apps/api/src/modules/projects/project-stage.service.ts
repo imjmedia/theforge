@@ -158,11 +158,12 @@ export class ProjectStageService {
       where: { id: newStage.id },
       include: { estimation: true },
     });
-    if (withEst?.mddContent?.trim()) {
+    if (withEst?.mddContent?.trim() || withEst?.systemSpecGraph != null) {
       await this.estimationRecalc.recalcAndUpsert(withEst.id, {
         mddContent: withEst.mddContent,
         infraContent: project.infraContent ?? null,
         status: withEst.status,
+        systemSpecGraph: withEst.systemSpecGraph,
       });
     }
 

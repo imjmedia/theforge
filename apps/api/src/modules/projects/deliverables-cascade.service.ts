@@ -255,7 +255,7 @@ export class DeliverablesCascadeService {
     }
 
     const circuitBreaker = new CascadeCircuitBreaker();
-    await this.runCascadePostPassRetry(projectId, circuitBreaker, options?.signal).catch((err) => {
+    if (project.specEngineVersion !== "V2") await this.runCascadePostPassRetry(projectId, circuitBreaker, options?.signal).catch((err) => {
       if (err instanceof Error && err.message.includes("Cancelado por el usuario")) throw err;
     });
     throwIfAbortedDelta();

@@ -297,6 +297,7 @@ export class ProjectUpdateService {
         mddContent: mddForRecalc,
         infraContent: infraContentForRecalc,
         status: statusForRecalc,
+        systemSpecGraph: targetStage.systemSpecGraph,
       });
     }
 

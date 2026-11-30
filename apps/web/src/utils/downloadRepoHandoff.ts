@@ -1,6 +1,7 @@
 import {
   buildSpecKitBundleFiles,
   type AgentGovernanceScaffold,
+  type HandoffProfile,
   type SpecKitBundleFile,
   type SpecKitBundleInput,
 } from "@theforge/shared-types";
@@ -40,6 +41,7 @@ export interface DownloadWorkshopProjectZipOptions {
 export interface RepoHandoffApiResponse {
   featureDir: string;
   projectName: string;
+  handoffProfile?: HandoffProfile;
   specKitFiles: SpecKitBundleFile[];
   agentGovernance: {
     present: boolean;
@@ -52,8 +54,12 @@ export interface RepoHandoffApiResponse {
 export async function downloadRepoHandoffFromApi(
   projectId: string,
   projectName: string,
+  profile?: HandoffProfile,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const r = await apiFetch(`${API_BASE}/projects/${projectId.trim()}/export/repo-handoff`);
+  const profileQuery = profile ? `?profile=${encodeURIComponent(profile)}` : "";
+  const r = await apiFetch(
+    `${API_BASE}/projects/${projectId.trim()}/export/repo-handoff${profileQuery}`,
+  );
   if (!r.ok) {
     return {
       ok: false,

@@ -476,6 +476,7 @@ export function DashboardSidebar({
     const navCtx = {
       isLegacyProject: !!isLegacyProject,
       projectType: storeProject?.projectType,
+      specEngineVersion: storeProject?.specEngineVersion,
       legacyStageOrdinal: activeWorkshopStageForNav?.ordinal ?? 1,
       effectiveComplexityForTabs,
       activeLegacyState: activeLegacyStateForNav,

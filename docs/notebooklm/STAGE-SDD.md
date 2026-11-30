@@ -21,6 +21,7 @@ erDiagram
     string id PK
     string name
     enum projectType
+    enum specEngineVersion "V1 | V2 (@default V1 en BD; V2 default en NEW/DESIGN_FIRST)"
     string relicProjectId "nullable"
     text blueprintContent "y otros entregables globales"
     json legacyFlowState "read-only fallback sin etapas"
@@ -31,6 +32,9 @@ erDiagram
     int ordinal
     enum workflowStatus "DRAFT | ACTIVE | …"
     text mddContent
+    json systemSpecGraph "grafo estructurado v2 (nullable)"
+    json designSpec "spec Design-First (nullable)"
+    json architectureGraph "PAG Design-First (nullable)"
     text brdContent
     json legacyChangeState "estado cambio por etapa"
     json deliverableSnapshot "congelado read-only"
@@ -86,17 +90,19 @@ erDiagram
 
 ---
 
-## 6. FalkorDB SDD (misma etapa)
+## 6. Grafo estructurado v2 (`systemSpecGraph`) vs FalkorDB SDD (legado)
 
-La ingesta al grafo local usa el **mismo** `stageId` que el MDD persistido: nodos `Stage` / `LegacyStage`, `HandoffItem`, relaciones `DERIVED_FROM`, `INTEGRATES_WITH`, `SATISFIES`. Post-promote/import handoff: `syncHandoffItemsToStage`.
-
-Consultas desde agentes: `params.projectId` **o** `params.stageId` (mínimo uno). Herramientas: `query_sdd_graph`, `supervisor_query_sdd_graph`, `patch_mdd_section`, `propose_mdd_amendment`. Detalle: [MCP-ARQUITECTURA-THEFORGE.md](MCP-ARQUITECTURA-THEFORGE.md).
+- **The Forge v2 (`specEngineVersion === 'V2'`):** La fuente estructurada por etapa es **`Stage.systemSpecGraph`** (persistido en PostgreSQL y validado con `systemSpecGraphSchema`), compilado de forma determinista a `SPEC.md`, `schema.prisma`/`schema.sql`, OpenAPI y `AGENTS.md`, y consultado bajo demanda vía MCP (`get_entity_contract`, `get_endpoint_contract`, `get_task_context`).
+- **Legado (`theforge-falkor-sdd`, obsoleto en `docker-compose.yml`):** Anteriormente existía una instancia FalkorDB local para ingesta documental SDD (`Stage` / `LegacyStage`, `HandoffItem`). Ese servicio ya no está activo en el stack por defecto. Detalle: [MCP-ARQUITECTURA-THEFORGE.md](MCP-ARQUITECTURA-THEFORGE.md).
 
 ---
 
-## 7. Export spec-kit / OpenSpec
+## 7. Export spec-kit / OpenSpec / Handoff híbrido v2
 
-- **Spec-kit:** `GET /projects/:id/export/sdd-bundle`, `export/repo-handoff` — incluye `changeSpecContent` y `quickstart.md` derivado de criterios + delta.
+- **Repo handoff híbrido:** `GET /projects/:id/export/repo-handoff?profile=minimal-executable|legacy-full`
+  - **`minimal-executable` (defecto en `V2`):** `AGENTS.md` (≤ 60 líneas), `SPEC.md`, `schema.prisma` o `schema.sql`, `openapi.yaml`, `.env.example` / `docker-compose.yml` y `tasks`.
+  - **`legacy-full` (defecto en `V1`):** bundle documental completo estilo v1.
+- **Spec-kit:** `GET /projects/:id/export/sdd-bundle` — incluye `changeSpecContent` y `quickstart.md` derivado de criterios + delta.
 - **OpenSpec parity:** `openspec/changes/{slug}/proposal.md`, `tasks.md`, micro-specs `openspec/handoff/NEW-LEG-xx.md`.
 - **Ramas:** política `00N-{slug}` documentada en `IMPLEMENT.md` y `openspec/BRANCH-POLICY.md`.
 
@@ -106,11 +112,11 @@ Consultas desde agentes: `params.projectId` **o** `params.stageId` (mínimo uno)
 
 | Tema | Dónde |
 |------|--------|
-| Esquema Prisma actual | `packages/database/schema.prisma`, `blueprint.md` §2 |
-| Migración datos | `packages/database/migrations/*stage_sdd*` |
+| Esquema Prisma actual | `packages/database/schema.prisma`, `packages/database/migrations/20261129120000_spec_engine_v2/` |
+| Arquitectura v2 | [../v2/ARQUITECTURA-V2.md](../v2/ARQUITECTURA-V2.md) |
 | Snapshot util | `stage-deliverable-snapshot.util.ts` |
 | Integración handoff | `project-integration.service.ts` |
-| Plan P1–P3 | `docs/plans/PLAN-BROWNFIELD-P1-P2-P3.md` |
+| Plan P1–P3 (histórico) | [../historia/v1/plans/PLAN-BROWNFIELD-P1-P2-P3.md](../historia/v1/plans/PLAN-BROWNFIELD-P1-P2-P3.md) |
 
 ---
 
@@ -118,4 +124,4 @@ Consultas desde agentes: `params.projectId` **o** `params.stageId` (mínimo uno)
 
 ---
 
-*Corpus «The Forge - by Kreo» — NotebookLM sync 2026-06-19.*
+*Corpus «The Forge - by Kreo» — actualizado 2026-11-29 (v2).*

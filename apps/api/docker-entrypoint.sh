@@ -268,6 +268,11 @@ run_migration_healing() {
   fi
   resolve_applied_if_table_column "20261104110000_design_first_spec_figma" "Stage" "designSpec"
   resolve_applied_if_table "20261104110000_design_first_spec_figma" "UserFigmaCredential"
+  # The Forge v2 Fase 1 (20261129120000): safe-schema-sync puede adelantar DDL antes de migrate deploy
+  if npx prisma migrate resolve --rolled-back 20261129120000_spec_engine_v2 2>/dev/null; then
+    echo "migrate resolve: cleared failed record for 20261129120000_spec_engine_v2"
+  fi
+  resolve_applied_if_table_column "20261129120000_spec_engine_v2" "Project" "specEngineVersion"
   # Checkpoints de LangGraph ahora viven en `langgraph.checkpoints` (no en `public`).
   # Si la tabla existe en el schema dedicado pero la migración está sin registrar,
   # la marcamos como aplicada para que un re-deploy no intente recrearla.
