@@ -276,7 +276,7 @@ export function compileSystemSpecToMdd7Sections(spec: SystemSpecGraph): string {
     lines.push(`| GET | \`${sanitizeCell(spec.infra.healthCheckPath)}\` | Health check del sistema | Pública | — |`);
   }
 
-  lines.push("", "## 5. Lógica de Negocio y Pantallas", "", "### Invariantes de Negocio", "");
+  lines.push("", "## 5. Lógica y Edge Cases", "", "### Invariantes de Negocio", "");
   if (spec.invariants.length > 0) {
     for (const inv of spec.invariants) {
       const ents = inv.entities.length > 0 ? ` — Entidades: ${inv.entities.join(", ")}` : "";

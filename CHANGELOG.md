@@ -4,6 +4,11 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Fixed — MDD v2 fallaba siempre el gate por el heading de §5
+
+- El compilador determinista (`compileSystemSpecToMdd7Sections`) emitía `## 5. Lógica de Negocio y Pantallas`, pero el gate de persistencia/entrega (`validateMddStructure`) exige `## 5. Lógica y Edge Cases`. Resultado en el worker real: `gate FAIL … Secciones obligatorias faltantes: 5. Lógica y Edge Cases` en cada corrida, aunque el Arquitecto y el Auditor terminaran bien, y BullMQ reintentaba el pipeline entero. Ahora el compilador emite el heading canónico (las invariantes y las pantallas siguen como `###` dentro de §5). El cambio previo de tolerancia a «Logica» sin tilde no atacaba esta causa.
+- Verificado con un spec compilado pasado por `validateMddStructure` (sin secciones faltantes); no se probó aún en el worker.
+
 ### Fixed — Arquitecto v2 fallaba por `infra.services[].image` con espacios
 
 - En el worker real, el Arquitecto generaba imágenes como `postgres 16` o `postgres:16 (alpine)`; la validación zod las rechazaba y la reparación LLM (que regenera el grafo completo, ~35k tokens) disponía de solo ~22 s del presupuesto de 150 s del primer intento, así que el nodo fallaba por deadline y el job reintentaba el pipeline entero. Ahora `normalizeSystemSpecDraft` repara la imagen de forma determinista (`normalizeInfraImage`: quita comillas/backticks/paréntesis, une `nombre versión` en `nombre:versión`) y lo registra con `onDiscard`. Si no hay arreglo seguro, se deja intacta y zod reporta. Los valores reales que emitió el modelo no se vieron en los logs (truncados); las formas cubiertas son las habituales.
