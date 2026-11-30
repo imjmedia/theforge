@@ -31,6 +31,16 @@ export interface ProjectDeliverableSource {
   dbgaContent?: string | null;
   brdContent?: string | null;
   domainInventory?: unknown;
+  /**
+   * Motor del proyecto. En `V2` los derivados (spec, OpenAPI, schema, infra) se compilan del mismo `SystemSpecGraph`
+   * que el MDD: la conformidad MDD↔Blueprint/API/Flujos/Infra de V1 no aplica y se omite.
+   */
+  specEngineVersion?: string | null;
+}
+
+/** `true` si la fuente corresponde a un proyecto del motor v2 (derivados compilados, no prosa de V1). */
+export function isSpecEngineV2Source(project: Pick<ProjectDeliverableSource, "specEngineVersion">): boolean {
+  return project.specEngineVersion === "V2";
 }
 
 /** Recolecta gaps de conformidad MDD ↔ entregables (paridad con sdd-integration.service). */
@@ -40,6 +50,16 @@ export function collectConformanceGaps(
   project: ProjectDeliverableSource,
 ): string[] {
   if (!mdd) return ["MDD vacío: no se puede verificar conformidad"];
+  if (isSpecEngineV2Source(project)) {
+    // V2: sin Blueprint/API/Flujos/Infra de V1 ni inventario de dominio de V1; solo queda el cierre humano del BRD.
+    const v2Gaps: string[] = [];
+    if (project.brdContent?.trim()) {
+      const brdLog = checkBrdDecisionLogClosure(project.brdContent);
+      v2Gaps.push(...brdLog.blockers.map((g) => `[BRD decision log] ${g}`));
+      v2Gaps.push(...brdLog.warnings.map((g) => `[BRD decision log] ${g}`));
+    }
+    return v2Gaps;
+  }
   const gaps: string[] = [];
   const bp = conformance.checkBlueprint(mdd, project.blueprintContent ?? null);
   if (!bp.ok) gaps.push(...bp.gaps.map((g) => `[Blueprint] ${g}`));
@@ -128,6 +148,15 @@ export function buildConformanceSummary(
   mdd: string,
   project: ProjectDeliverableSource,
 ): ConformanceSummary {
+  if (isSpecEngineV2Source(project)) {
+    return {
+      ok: true,
+      api: { ok: true, missingCount: 0, extraCount: 0, aliasWarnings: [] },
+      infra: { ok: true, gapCount: 0, gaps: [] },
+      blueprint: { ok: true },
+      logicFlows: { ok: true },
+    };
+  }
   const apiCheck = checkApiVsMdd(mdd, project.apiContractsContent ?? null);
   const infraCheck = checkInfraVsMdd(mdd, project.infraContent ?? null);
   const bp = conformance.checkBlueprint(mdd, project.blueprintContent ?? null);

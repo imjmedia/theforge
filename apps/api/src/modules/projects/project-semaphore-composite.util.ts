@@ -58,6 +58,7 @@ export function buildProjectDeliverableSource(
     dbgaContent: project.dbgaContent ?? null,
     domainInventory: stage?.domainInventory ?? null,
     mddContent: stage?.mddContent ?? null,
+    specEngineVersion: (project as { specEngineVersion?: string | null }).specEngineVersion ?? null,
   };
 }
 
@@ -96,7 +97,8 @@ export function collectFullCrossArtifactGaps(
     return collectLowMediumReadinessGaps(ComplexityLevel.MEDIUM, source);
   }
   if (!mdd.trim()) return ["MDD vacío: no se puede verificar conformidad"];
-  if (areSddDerivativesPending(source)) {
+  // V2: los derivados se compilan del grafo; no hay «derivados pendientes» de V1 que esperar.
+  if (source.specEngineVersion !== "V2" && areSddDerivativesPending(source)) {
     return [
       "derivatives-pending: MDD listo; genera entregables SDD (Blueprint, API, Flujos, Infra) para alinear la auditoría.",
     ];
