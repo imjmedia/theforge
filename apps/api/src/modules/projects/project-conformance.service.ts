@@ -12,6 +12,7 @@ import { buildConstitutionMarkdown } from "./constitution-markdown.util.js";
 import {
   buildConformanceSummary,
 } from "./conformance-gaps.util.js";
+import { isSpecEngineV2Source } from "../engine/conformance-gaps.util.js";
 import { buildLowMediumConformanceSummary } from "../engine/low-medium-readiness.util.js";
 import type { ConformanceSummary } from "../engine/mdd-quality-audit.util.js";
 import { pickPrimaryStage } from "./stage-helpers.js";
@@ -90,7 +91,10 @@ export class ProjectConformanceService {
     const mdd = buildConstitutionMarkdown(project);
     const complexity = project.complexity ?? ComplexityLevel.HIGH;
     const deliverableSource = buildProjectDeliverableSource(project, stage);
-    const derivativesPending = areSddDerivativesPending(deliverableSource);
+    // V2: los derivados se compilan del mismo grafo que el MDD; la conformidad de prosa de V1
+    // (Blueprint/API/Flujos/Infra) no aplica y se trata como cumplida.
+    const derivativesPending =
+      isSpecEngineV2Source(deliverableSource) || areSddDerivativesPending(deliverableSource);
     const { conformance, llmVerification } = derivativesPending
       ? { conformance: this.pendingDerivativesConformance(), llmVerification: undefined }
       : await this.resolveConformanceHeuristicOrLlm(projectId, mdd, project, options);

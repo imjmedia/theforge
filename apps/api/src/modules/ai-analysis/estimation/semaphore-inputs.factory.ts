@@ -156,6 +156,7 @@ export function buildSemaphoreInputsFromLoaded(
         tasksContent: params.documents?.tasksContent,
         uxUiGuideContent: params.project?.uxUiGuideContent,
         dbgaContent: params.project?.dbgaContent,
+        specEngineVersion: (params.project as { specEngineVersion?: string | null } | undefined)?.specEngineVersion ?? null,
       };
 
   if (mdd) deliverableSource.mddContent = mdd;

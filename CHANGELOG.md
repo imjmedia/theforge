@@ -4,6 +4,12 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Fixed — Semáforo/Auditoría SDD en V2 comparaba el MDD contra restos de V1
+
+- En proyectos V2 el semáforo quedaba en «Advertencia» y la Auditoría SDD mostraba decenas de brechas (`[Blueprint] Entidad… no está reflejada en el Blueprint`, `API: N sin documentar · M extra`, «Conformidad MDD↔derivados incompleta») al comparar el MDD compilado contra Blueprint/API/Flujos/Infra de prosa de V1 persistidos de antes, que V2 ya no genera. Ahora `ProjectDeliverableSource` lleva `specEngineVersion` y, en V2, `collectConformanceGaps` solo conserva el cierre humano del BRD, `buildConformanceSummary` es conforme, `collectFullCrossArtifactGaps` no espera «derivados pendientes» y la auditoría unificada (`ProjectConformanceService`) trata la conformidad de V1 como cumplida. V1 no cambia.
+- Spec nuevo `conformance-gaps-v2.spec.ts` (con control V1: el mismo caso sí reporta brechas).
+- Limitación conocida: el semáforo ya guardado en la etapa se recalcula en la siguiente sincronización; no se verificó en la UI real. El flujo `converge` (`sdd-integration.service.ts`) conserva su propia comprobación de V1.
+
 ### Fixed — MDD v2: §3/§4 contaminadas con stubs de V1 y §1/§5 con formato roto
 
 - **Stubs de V1 sobre un MDD v2:** el inventario de dominio, las filas «journey core», la reparación de UAT y los endpoints «coherence auto» (`reconcileDomainInventoryIntoMdd`, `reconcileMddSsotBeforeDeliveryGate`, `repairMddCoherenceSection4Gaps`) se aplicaban también al MDD compilado desde `SystemSpecGraph`. Resultado real: tablas `python`/`react`/`vite` como único DDL de §3 y 8 filas `GET /api/v1/python|react|…` con `Bearer` en §4. Ahora esas tres reparaciones, y `applyDeterministicCrossConsistencyFixes`, se omiten cuando el documento lleva la marca «Generado determinísticamente desde SystemSpecGraph» (`isCompiledSystemSpecMdd`). El parche de trazabilidad BRD sigue aplicando.
