@@ -171,6 +171,14 @@ describe("§3 / §4 bodies with ## N.M subsections", () => {
     assert.equal(isContratosSubstantial(extractSection4Body(DOC_WITH_SUBSECTIONS)), true);
   });
 
+  it("validateMddStructure acepta el heading de §5 sin tilde o con tilde descompuesta", () => {
+    for (const variante of ["Logica", "Lo\u0301gica"]) {
+      const doc = DOC_WITH_SUBSECTIONS.replace(/## 5\. L[oó]gica y Edge Cases/, `## 5. ${variante} y Edge Cases`);
+      assert.notEqual(doc, DOC_WITH_SUBSECTIONS);
+      assert.deepEqual(validateMddStructure(doc).missingSections, [], variante);
+    }
+  });
+
   it("validateMddStructure sees §3 payloads through §3.1/§4.1 subsections", () => {
     const result = validateMddStructure(DOC_WITH_SUBSECTIONS);
     assert.equal(result.section3HasPayloads, true);

@@ -4,6 +4,10 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Fixed — Gate del MDD rechazaba §5 sin tilde o con tilde descompuesta
+
+- `validateMddStructure` exigía `Lógica` con tilde literal, mientras el extractor de §5 y el gate de entrega aceptan `Logica`. Un encabezado `## 5. Logica y Edge Cases` (o con «ó» descompuesta) se extraía bien pero el gate lo daba por faltante, y el job MDD fallaba y reintentaba el pipeline completo. Ahora el patrón acepta ambas formas y la validación normaliza a NFC. Hipótesis de causa a partir de los logs de producción; no se verificó con el borrador real del job.
+
 ### Fixed — ADRs y generación de Tasks en proyectos V2
 
 - **Tasks en V2 quedaba bloqueado:** el preflight estricto exigía un Blueprint (V2 no lo genera) y `api-contracts` persistidos, y `ensureTasksUpstreamArtifacts` generaba con LLM los `api-contracts` y `logic-flows` de V1. Ahora, en V2, el preflight no exige Blueprint, Tasks recibe el OpenAPI compilado del `SystemSpecGraph` como contrato de API y no se generan documentos de V1. V1 queda igual.

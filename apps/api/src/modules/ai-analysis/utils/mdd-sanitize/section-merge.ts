@@ -1159,7 +1159,8 @@ export function extractSection5Body(draft: string): string | null {
 }
 
 export function validateMddStructure(draft: string): ValidateMddStructureResult {
-  const trimmed = repairInlineHorizontalRuleSectionBreaks((draft || "").trim());
+  // NFC: un «ó» descompuesto (o + U+0301) del LLM no debe contar como sección faltante.
+  const trimmed = repairInlineHorizontalRuleSectionBreaks((draft || "").normalize("NFC").trim());
   const issues: string[] = [];
   const missingSections: string[] = [];
   const foundOrder: string[] = [];
@@ -1237,7 +1238,7 @@ const SECTION_ORDER = [
   { pattern: /^##\s+2\.\s*(?:Arquitectura(?:\s+y\s*Stack)?|Stack(?:\s+t[eé]cnico)?)\b/i, heading: "## 2. Arquitectura y Stack" },
   { pattern: /^##\s+3\.\s*Modelo\s+(?:de\s+)?datos/i, heading: "## 3. Modelo de Datos" },
   { pattern: /^##\s+4\.\s*Contratos\s+de\s+API/i, heading: "## 4. Contratos de API" },
-  { pattern: /^##\s+5\.\s*Lógica\s+y\s*Edge\s+Cases/i, heading: "## 5. Lógica y Edge Cases" },
+  { pattern: /^##\s+5\.\s*L[oó]gica\s+y\s*Edge\s+Cases/i, heading: "## 5. Lógica y Edge Cases" },
   // §6: acepta numbered (## 6. Seguridad) y bare (## Seguridad); sin \b (admite SeguridadGestión pegado)
   { pattern: RE_SECTION6_H2_LINE, heading: "## 6. Seguridad" },
   // §7: acepta Infraestructura o Integración, con o sin número
