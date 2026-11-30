@@ -13,6 +13,7 @@ import {
 } from "./mdd-journey-section4.util.js";
 import { annotateJustifiedPlatformTablesInMdd } from "./platform-table-justify.util.js";
 import { stripUnjustifiedPlatformTablesFromMdd } from "./mdd-platform-table-strip.util.js";
+import { isCompiledSystemSpecMdd } from "./mdd-compiled-v2.util.js";
 import { rebuildDomainInventoryPreferringBrd } from "./domain-inventory-persist.util.js";
 import {
   mergeDbgaCoreGapsIntoMdd,
@@ -39,6 +40,18 @@ export function reconcileMddSsotBeforeDeliveryGate(
     inventory?: DomainInventory | null;
   },
 ): MddSsotRepairResult {
+  // MDD v2 compilado desde SystemSpecGraph: sin stubs de inventario, journey core ni UAT inyectados (son de V1).
+  if (isCompiledSystemSpecMdd(mddMarkdown)) {
+    return {
+      markdown: mddMarkdown ?? "",
+      section3Injected: [],
+      uatInjected: [],
+      section4Injected: [],
+      platformAnnotated: [],
+      platformStripped: [],
+      remainingGaps: [],
+    };
+  }
   const inventory =
     params.inventory ??
     (params.brdMarkdown?.trim() || params.dbgaMarkdown?.trim()

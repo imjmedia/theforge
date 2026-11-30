@@ -7,6 +7,7 @@ import {
   injectMissingJourneyEndpointsIntoMddSection4,
   type JourneyEndpointRequirement,
 } from "../mdd-journey-section4.util.js";
+import { isCompiledSystemSpecMdd } from "../mdd-compiled-v2.util.js";
 import { findMddCoherenceOrphans } from "./mdd-coherence.util.js";
 import { isExemptEntityTable, buildInfraOnlyEntitySet, FK_ONLY_CHILD_TABLES } from "./mdd-coherence-exemptions.util.js";
 
@@ -20,6 +21,8 @@ export function repairMddCoherenceSection4Gaps(
   mddMarkdown: string,
   options?: { inventory?: DomainInventory | null },
 ): MddCoherenceRepairResult {
+  // MDD v2 compilado desde SystemSpecGraph: no se inyectan endpoints «coherence auto» de V1.
+  if (isCompiledSystemSpecMdd(mddMarkdown)) return { markdown: mddMarkdown ?? "", injected: [] };
   const infraOnly = buildInfraOnlyEntitySet(options?.inventory);
   const { orphanEntityBareNames } = findMddCoherenceOrphans(mddMarkdown, {
     inventory: options?.inventory,

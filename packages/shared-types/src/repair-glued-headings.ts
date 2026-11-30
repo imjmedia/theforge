@@ -125,6 +125,9 @@ function splitHeadingTitleFromInlineProse(draft: string): string {
         }
       }
 
+      // Encabezados `id: Título` (invariantes, ADRs compilados): el «El/La/…» del título no es prosa pegada.
+      if (/^[A-Za-z][\w.-]*:\s/.test(rest)) return line;
+
       const body = rest.match(
         /^(.+?)\s+((?:Este|Esta|El|La|Los|Las|Un|Una|Desarrolladores|Jarvis|[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3}\s+es)\b[\s\S].*)$/u,
       );
