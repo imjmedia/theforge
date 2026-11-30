@@ -4,6 +4,12 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Fixed — ADRs y generación de Tasks en proyectos V2
+
+- **Tasks en V2 quedaba bloqueado:** el preflight estricto exigía un Blueprint (V2 no lo genera) y `api-contracts` persistidos, y `ensureTasksUpstreamArtifacts` generaba con LLM los `api-contracts` y `logic-flows` de V1. Ahora, en V2, el preflight no exige Blueprint, Tasks recibe el OpenAPI compilado del `SystemSpecGraph` como contrato de API y no se generan documentos de V1. V1 queda igual.
+- **ADRs en V2:** el panel leía solo de `agentGovernanceContent`, que V2 no escribe, y quedaba vacío. `GET /ai-analysis/mdd/adrs` ahora une los ADRs de gobernanza con los de `SystemSpecGraph.adrs` de la etapa primaria (sin duplicar por título).
+- Limitación conocida: el chequeo de «cascada lista» de la cascada (`deliverables-cascade.service.ts`) sigue evaluando la precisión documental con `apiContractsContent`/`logicFlowsContent` persistidos; no se verificó en ejecución real.
+
 ### Added — Etiqueta «Opcional» en el menú de proyectos V2
 
 - En proyectos V2 (no LEGACY) los documentos que son vistas comerciales bajo demanda —Casos y H.U., Design System y AEM— muestran la etiqueta «Opcional» en la barra lateral, para distinguirlos de los obligatorios (Paso 0, BRD, MDD) y de los compilados. V1 y LEGACY no cambian.

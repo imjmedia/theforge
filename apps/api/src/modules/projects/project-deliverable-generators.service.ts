@@ -82,6 +82,7 @@ import { buildHandoffUserStoriesAppendix } from "./integration/integration-conte
 import { patchLegacyDeliverablesDebugReport } from "../legacy-flow/legacy-flow-state-debug.util.js";
 import { PlanValidationService } from "./plan-validation.service.js";
 import { TasksGenerationPipelineService } from "./tasks-generation-pipeline.service.js";
+import { compileV2ApiContractsForTasks } from "./v2-tasks-inputs.util.js";
 import { ProjectMddPersistService } from "./project-mdd-persist.service.js";
 import { ProjectUxGuideService } from "./project-ux-guide.service.js";
 import { DeliverablesCascadeService } from "./deliverables-cascade.service.js";
@@ -562,12 +563,16 @@ export class ProjectDeliverableGeneratorsService {
   );
 
   const gfOpts = this.greenfieldGenerateOptions(project);
+  const isV2 = project.specEngineVersion === "V2";
+  // V2 no persiste la prosa de API Contracts: Tasks recibe el OpenAPI compilado del SystemSpecGraph.
+  const apiContractsForTasks =
+    (isV2 ? compileV2ApiContractsForTasks(stage?.systemSpecGraph) : null) ?? project.apiContractsContent;
   const taskOpts = {
     navigationMap,
     specContent: project.specContent,
     useCasesContent: project.useCasesContent,
     userStoriesContent: project.userStoriesContent,
-    apiContractsContent: project.apiContractsContent,
+    apiContractsContent: apiContractsForTasks,
     logicFlowsContent: project.logicFlowsContent,
     infraContent: project.infraContent,
     architectureContent: project.architectureContent,
@@ -609,6 +614,7 @@ export class ProjectDeliverableGeneratorsService {
     dbgaMarkdown: project.dbgaContent,
     inventory,
     gapsFeedback,
+    specEngineVersion: isV2 ? "V2" : "V1",
     hasUxTeam: project.hasUxTeam === true,
     legacyBaselineStage,
     acknowledgeGaps: options?.acknowledgeGaps === true,
@@ -711,7 +717,10 @@ export class ProjectDeliverableGeneratorsService {
     mddHasApiSection: /##\s*4[\.\s]/i.test(mdd),
   }).filter((a) => a.autoRepairable);
 
+  const isV2 = project.specEngineVersion === "V2";
   for (const action of actions) {
+    // V2 no genera la prosa de API Contracts ni de Logic Flows (el contrato sale del SystemSpecGraph).
+    if (isV2 && (action.artifact === "api_contracts" || action.artifact === "logic_flows")) continue;
     try {
       if (action.artifact === "ui_screens" && (hasUxTeam || hasWebSurfaces)) {
         this.logger.log("[Tasks upstream] sync pantallas (MCP o heurístico)");

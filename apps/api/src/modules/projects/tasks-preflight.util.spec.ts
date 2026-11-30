@@ -116,4 +116,30 @@ describe("tasks-preflight", () => {
         r.warnings.some((w) => w.includes("MDD delivery gate")),
     );
   });
+
+  it("strict V2: el Blueprint vacío no bloquea (V2 no genera Blueprint); V1 sí", async () => {
+    const base = {
+      mddMarkdown: substantiveMdd,
+      blueprintMarkdown: "",
+      specMarkdown: substantiveSpec,
+      apiContractsMarkdown: "# API\n\n" + "a".repeat(120),
+      acknowledgeGaps: true,
+    };
+    const v1 = await runTasksPreflightStrict({ ...base, specEngineVersion: "V1" });
+    assert.ok(v1.blockers.some((b) => b.includes("Blueprint vacío")));
+    const v2 = await runTasksPreflightStrict({ ...base, specEngineVersion: "V2" });
+    assert.ok(!v2.blockers.some((b) => b.includes("Blueprint vacío")));
+  });
+
+  it("strict V2: sigue exigiendo api-contracts (se alimenta con el OpenAPI compilado)", async () => {
+    const r = await runTasksPreflightStrict({
+      mddMarkdown: substantiveMdd,
+      blueprintMarkdown: "",
+      specMarkdown: substantiveSpec,
+      apiContractsMarkdown: "",
+      specEngineVersion: "V2",
+    });
+    assert.ok(r.blockers.some((b) => b.includes("api-contracts")));
+  });
 });
+

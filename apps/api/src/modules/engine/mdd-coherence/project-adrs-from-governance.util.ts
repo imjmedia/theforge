@@ -71,3 +71,49 @@ export function listProjectAdrsFromGovernance(
     };
   });
 }
+
+export type ProjectAdrListItem = { title: string; context: string; consequence: string; status: string };
+
+/**
+ * ADRs del `SystemSpecGraph` (motor V2) con la forma que consume el panel de ADRs.
+ * `rationale` → contexto y `decision` → consecuencia. Devuelve [] si el grafo es nulo, no es un objeto
+ * o `adrs` no es un arreglo; ignora entradas sin título.
+ */
+export function listProjectAdrsFromSystemSpec(systemSpecGraph: unknown): ProjectAdrListItem[] {
+  if (!systemSpecGraph || typeof systemSpecGraph !== "object") return [];
+  const adrs = (systemSpecGraph as { adrs?: unknown }).adrs;
+  if (!Array.isArray(adrs)) return [];
+  const out: ProjectAdrListItem[] = [];
+  for (const raw of adrs) {
+    if (!raw || typeof raw !== "object") continue;
+    const adr = raw as { title?: unknown; decision?: unknown; rationale?: unknown };
+    const title = typeof adr.title === "string" ? adr.title.trim() : "";
+    if (!title) continue;
+    out.push({
+      title,
+      context: (typeof adr.rationale === "string" ? adr.rationale : "").trim().slice(0, 2000),
+      consequence: (typeof adr.decision === "string" ? adr.decision : "").trim().slice(0, 2000),
+      status: "Accepted",
+    });
+  }
+  return out;
+}
+
+/**
+ * Une los ADRs de gobernanza (p. ej. patrones SSOT del wizard) con los del grafo V2, sin duplicar por
+ * título (sin distinguir mayúsculas). Los de gobernanza van primero.
+ */
+export function mergeProjectAdrs(
+  fromGovernance: ProjectAdrListItem[],
+  fromSystemSpec: ProjectAdrListItem[],
+): ProjectAdrListItem[] {
+  const seen = new Set(fromGovernance.map((a) => a.title.trim().toLowerCase()));
+  const merged = [...fromGovernance];
+  for (const adr of fromSystemSpec) {
+    const key = adr.title.trim().toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(adr);
+  }
+  return merged;
+}

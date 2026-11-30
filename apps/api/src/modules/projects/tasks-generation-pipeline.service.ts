@@ -75,6 +75,8 @@ export type TasksPipelineInput = {
   hasUxTeam?: boolean;
   legacyBaselineStage?: boolean;
   acknowledgeGaps?: boolean;
+  /** Motor de spec del proyecto; V2 no exige Blueprint en el preflight. */
+  specEngineVersion?: "V1" | "V2";
   taskOpts: LegacyGenerateOptions & {
     navigationMap?: string;
     specContent?: string | null;
@@ -124,6 +126,7 @@ export class TasksGenerationPipelineService {
       inventory: input.inventory,
       legacyBaselineStage: input.legacyBaselineStage,
       acknowledgeGaps: input.acknowledgeGaps,
+      specEngineVersion: input.specEngineVersion,
     });
     if (!preflight.ok) {
       throw new BadRequestException({
