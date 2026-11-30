@@ -1,3 +1,4 @@
+import { resolvePagTableName } from "../../design-first/pag-entity-to-sql.js";
 import type { PagEntity, PagField } from "../../project-architecture-graph.js";
 import type { SystemSpecGraph } from "../system-spec-graph.schema.js";
 
@@ -9,9 +10,9 @@ function toSnakeCase(name: string): string {
     .toLowerCase();
 }
 
-function toErEntityId(entityName: string): string {
-  const snake = toSnakeCase(entityName).toUpperCase();
-  return snake || "ENTITY";
+/** Mismo identificador que la tabla del DDL (`resolvePagTableName`), para que ER y SQL coincidan. */
+function toErEntityId(entity: PagEntity): string {
+  return toSnakeCase(resolvePagTableName(entity)) || "entity";
 }
 
 function mapFieldTypeToEr(rawType: string): string {
@@ -52,7 +53,7 @@ export function compileSystemSpecToMermaidEr(spec: SystemSpecGraph): string {
   }
 
   for (const entity of spec.entities) {
-    const entityId = toErEntityId(entity.name);
+    const entityId = toErEntityId(entity);
     const pk = entity.primaryKey || "id";
     lines.push(`  ${entityId} {`);
     for (const field of entity.fields) {
@@ -67,14 +68,14 @@ export function compileSystemSpecToMermaidEr(spec: SystemSpecGraph): string {
   }
 
   for (const entity of spec.entities) {
-    const childId = toErEntityId(entity.name);
+    const childId = toErEntityId(entity);
     for (const field of entity.fields) {
       const fk = field.constraints.find((c) => c.type === "foreign_key" && c.reference);
       if (!fk?.reference) continue;
       const targetEntity = entityByLowerName.get(fk.reference.entity.toLowerCase());
       if (!targetEntity) continue;
 
-      const parentId = toErEntityId(targetEntity.name);
+      const parentId = toErEntityId(targetEntity);
       const fkCol = toSnakeCase(field.name) || "fk";
       lines.push(`  ${parentId} ||--o{ ${childId} : "${fkCol}"`);
     }
