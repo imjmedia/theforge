@@ -101,4 +101,10 @@ stateDiagram-v2
     const out = repairGluedMarkdownHeadings(raw);
     assert.match(out, /### Trazabilidad BRD → MDD \(FR → módulo → §§\)\n\n>\s+Matriz canónica/);
   });
+
+  it("no parte un heading `id: Título` cuyo título contiene «El/La/Los» (invariantes compiladas)", () => {
+    const raw =
+      "#### inv_logout_no_elimina_documentos: El fin de sesión no elimina documentos — Entidades: SesionOIDCLocal, Documento\n\nRegla.";
+    assert.equal(repairGluedMarkdownHeadings(raw), raw);
+  });
 });

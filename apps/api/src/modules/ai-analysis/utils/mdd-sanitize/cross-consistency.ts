@@ -1,3 +1,4 @@
+import { isCompiledSystemSpecMdd } from "../../../engine/mdd-compiled-v2.util.js";
 import { extractMddSectionBody } from "./section-body.util.js";
 import {
   draftUsesLdapPrimaryAuth,
@@ -1211,6 +1212,9 @@ export function detectCrossConsistencyIssues(draft: string): string[] {
  */
 export function applyDeterministicCrossConsistencyFixes(draft: string): string {
   if (!draft) return draft;
+  // MDD v2 compilado desde SystemSpecGraph: ya es coherente por construcción; estas heurísticas de V1 (prefijos de
+  // rutas, outbox, JWT, §1 en prosa) le aplanan listas y reescriben contenido del grafo.
+  if (isCompiledSystemSpecMdd(draft)) return draft;
   let out = sanitizeAllSqlBlocksInDraft(draft.replace(/\/api\/v1\/v1/gi, "/api/v1"));
   out = ensureOutboxTableInDraft(out);
   out = deduplicateOutboxTablesInDraft(out);

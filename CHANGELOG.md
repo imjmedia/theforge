@@ -4,6 +4,14 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Fixed — MDD v2: §3/§4 contaminadas con stubs de V1 y §1/§5 con formato roto
+
+- **Stubs de V1 sobre un MDD v2:** el inventario de dominio, las filas «journey core», la reparación de UAT y los endpoints «coherence auto» (`reconcileDomainInventoryIntoMdd`, `reconcileMddSsotBeforeDeliveryGate`, `repairMddCoherenceSection4Gaps`) se aplicaban también al MDD compilado desde `SystemSpecGraph`. Resultado real: tablas `python`/`react`/`vite` como único DDL de §3 y 8 filas `GET /api/v1/python|react|…` con `Bearer` en §4. Ahora esas tres reparaciones, y `applyDeterministicCrossConsistencyFixes`, se omiten cuando el documento lleva la marca «Generado determinísticamente desde SystemSpecGraph» (`isCompiledSystemSpecMdd`). El parche de trazabilidad BRD sigue aplicando.
+- **§1 aplanada:** `stripContextPlaceholderDashes` usaba `\s*` en `### Título - texto` y cruzaba saltos de línea, convirtiendo `### In-Scope` + su lista en viñetas; ahora solo actúa en la misma línea.
+- **Heading de invariantes partido:** `splitHeadingTitleFromInlineProse` cortaba `#### inv_x: El fin de sesión…` en el primer «El/La/Los…» y dejaba `#### inv_x:` vacío. Ahora no toca headings con forma `id: Título`.
+- Spec nuevo `mdd-v2-compiled-persist.spec.ts` (pipeline de persistencia sobre un MDD v2 compilado) y casos en `repair-glued-headings.spec.ts`.
+- Limitación conocida: no se verificó en el worker; en el MDD ya persistido del proyecto la regeneración lo reemplaza. Pendiente aparte: puertos de BD publicados en §7 y el catálogo de errores RFC 9457 que el scope promete.
+
 ### Fixed — MDD v2 fallaba siempre el gate por el heading de §5
 
 - El compilador determinista (`compileSystemSpecToMdd7Sections`) emitía `## 5. Lógica de Negocio y Pantallas`, pero el gate de persistencia/entrega (`validateMddStructure`) exige `## 5. Lógica y Edge Cases`. Resultado en el worker real: `gate FAIL … Secciones obligatorias faltantes: 5. Lógica y Edge Cases` en cada corrida, aunque el Arquitecto y el Auditor terminaran bien, y BullMQ reintentaba el pipeline entero. Ahora el compilador emite el heading canónico (las invariantes y las pantallas siguen como `###` dentro de §5). El cambio previo de tolerancia a «Logica» sin tilde no atacaba esta causa.

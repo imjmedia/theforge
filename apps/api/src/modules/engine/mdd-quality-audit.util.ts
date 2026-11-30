@@ -379,7 +379,8 @@ export function stripContextPlaceholderDashes(draft: string): string {
     .replace(/^#+\s*([^\n]*?)\s+---\s+---[^\n]*$/gm, "## 1. Contexto y Alcance")
     .replace(/^[^\n#][^\n]*---\s+---\s+---[^\n]*$/gm, "")
     .replace(/^[^\n#][^\n]*---\s+---[^\n]*$/gm, "")
-    .replace(/^###\s+([A-Za-zÁÉÍÓÚÑ][^\n]{0,100}?)\s*-\s+/gm, "- **$1:** ")
+    // Solo en la misma línea (`### Título - texto`): con `\s` cruzaba saltos y convertía `### In-Scope` + lista en viñetas.
+    .replace(/^###[ \t]+([A-Za-zÁÉÍÓÚÑ][^\n]{0,100}?)[ \t]*-[ \t]+/gm, "- **$1:** ")
     .replace(/\n{3,}/g, "\n\n")
     .trimEnd();
   if (cleaned === section1) return draft;

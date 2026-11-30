@@ -3,6 +3,7 @@
  */
 
 import type { DomainInventory } from "@theforge/shared-types";
+import { isCompiledSystemSpecMdd } from "./mdd-compiled-v2.util.js";
 import { mergeDomainTablesIntoMdd, mergeDbgaCoreGapsIntoMdd } from "./compose-section3-from-inventory.util.js";
 import {
   injectMissingJourneyEndpointsIntoMddSection4,
@@ -43,6 +44,10 @@ export function reconcileDomainInventoryIntoMdd(
 ): DomainInventoryReconcileResult {
   let markdown = mddMarkdown ?? "";
   const section3Injected: string[] = [];
+  // MDD v2 compilado desde SystemSpecGraph: §3/§4 ya vienen del grafo; el inventario de V1 los contaminaría.
+  if (isCompiledSystemSpecMdd(markdown)) {
+    return { markdown, section3Injected, section4Injected: [], remainingTraceGaps: [] };
+  }
 
   const dbgaCore = mergeDbgaCoreGapsIntoMdd(markdown, {
     dbgaMarkdown: params.dbgaMarkdown,
