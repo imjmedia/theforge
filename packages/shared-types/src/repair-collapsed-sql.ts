@@ -345,9 +345,20 @@ export function repairCollapsedSqlParagraphs(text: string): string {
   return out.join("\n");
 }
 
+/** Bloque con varias líneas y ninguna desmesurada: SQL formateado normalmente, no colapsado. */
+export function isWellFormedMultilineSql(body: string): boolean {
+  const lines = body.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim().length > 0);
+  if (lines.length < 3) return false;
+  return lines.every((l) => l.length <= 200);
+}
+
 /** Expande SQL colapsado dentro de bloques ```sql existentes. */
 export function repairCollapsedSqlInsideFences(text: string): string {
   return text.replace(/```sql\n([\s\S]*?)```/gi, (match, body: string) => {
+    // SQL ya multilínea y bien formado (líneas cortas): colapsarlo y re-expandirlo pierde los saltos de línea que
+    // delimitan los comentarios `--`, y la heurística se come columnas (`dek_envuelta BYTEA`) o deja restos de
+    // comentarios con `;` dentro del DDL. Solo se reparan bloques realmente colapsados (alguna línea muy larga).
+    if (isWellFormedMultilineSql(body)) return match;
     const collapsed = body.replace(/\s+/g, " ").trim();
     if (!lineLooksCollapsedSql(collapsed)) return match;
     const expanded = expandCollapsedSqlText(collapsed);
