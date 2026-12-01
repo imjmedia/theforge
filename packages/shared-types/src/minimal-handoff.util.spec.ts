@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   buildMinimalAgentsMd,
   buildMinimalExecutableHandoffFiles,
+  detectCommands,
   detectDataContractOrm,
   resolveHandoffProfile,
 } from "./minimal-handoff.util.js";
@@ -146,5 +147,34 @@ describe("minimal-handoff.util (The Forge v2 Fase 1)", () => {
       v2TotalBytes < v1TotalBytes * 0.4,
       `Se esperaba reducción >60% (v2=${v2TotalBytes}, v1=${v1TotalBytes})`,
     );
+  });
+
+  it("detectCommands usa comandos de Python para FastAPI y de Node solo para el frontend", () => {
+    const r = detectCommands("", "Python 3 · FastAPI · React + Vite");
+    assert.equal(r.commands.test, "pytest");
+    assert.match(r.commands.dev, /uvicorn/);
+    assert.equal(r.frontendCommands?.install, "pnpm install");
+    const onlyBackend = detectCommands("", "Python 3 · FastAPI");
+    assert.equal(onlyBackend.frontendCommands, undefined);
+  });
+
+  it("detectCommands conserva pnpm/npm en stacks Node", () => {
+    assert.equal(detectCommands("", "Node.js 22 · NestJS").commands.install, "pnpm install");
+    assert.equal(detectCommands("usa npm", "Node.js 22").commands.test, "npm test");
+  });
+
+  it("AGENTS.md de un backend FastAPI no contiene pnpm en la línea de comandos del backend", () => {
+    const d = detectCommands("", "Python 3 · FastAPI · React + Vite");
+    const md = buildMinimalAgentsMd({
+      projectName: "GhostDoc",
+      stackSummary: "Python 3 · FastAPI · React + Vite",
+      orm: "sql",
+      commands: d.commands,
+      frontendCommands: d.frontendCommands,
+      artifactPaths: ["contracts/schema.sql"],
+    });
+    const backendLine = md.split("\n").find((l) => l.includes("Comandos (backend)")) ?? "";
+    assert.match(backendLine, /pytest/);
+    assert.doesNotMatch(backendLine, /pnpm/);
   });
 });

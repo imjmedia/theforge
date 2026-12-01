@@ -31,6 +31,13 @@ export interface MinimalAgentsMdInput {
     test: string;
     typecheck: string;
   };
+  /** Comandos del frontend cuando el stack combina backend no-Node con React/Vite. */
+  frontendCommands?: {
+    install: string;
+    dev: string;
+    test: string;
+    typecheck: string;
+  };
   artifactPaths: string[];
 }
 
@@ -192,7 +199,7 @@ export function compilePagEntitiesToPrismaSchema(entities: readonly PagEntity[])
   return lines.join("\n").trimEnd() + "\n";
 }
 
-function detectCommands(corpus: string): MinimalAgentsMdInput["commands"] {
+function detectNodePmCommands(corpus: string): MinimalAgentsMdInput["commands"] {
   const pm = /\byarn\b/i.test(corpus)
     ? "yarn"
     : /\bnpm\b/i.test(corpus) && !/\bpnpm\b/i.test(corpus)
@@ -204,6 +211,33 @@ function detectCommands(corpus: string): MinimalAgentsMdInput["commands"] {
     test: pm === "npm" ? "npm test" : `${pm} test`,
     typecheck: pm === "npm" ? "npm run typecheck" : `${pm} typecheck`,
   };
+}
+
+const PYTHON_BACKEND_RE = /\b(python|fastapi|django|flask)\b/i;
+const NODE_FRONTEND_RE = /\b(react|vite|vue|svelte|next(?:\.js)?)\b/i;
+
+/**
+ * Comandos según el stack declarado. Antes siempre eran de Node (`pnpm …`), incluso en un
+ * backend Python/FastAPI, y el agente recibía instrucciones contradictorias con el MDD.
+ */
+export function detectCommands(
+  corpus: string,
+  stackText = "",
+): { commands: MinimalAgentsMdInput["commands"]; frontendCommands?: MinimalAgentsMdInput["commands"] } {
+  const node = detectNodePmCommands(corpus);
+  if (!PYTHON_BACKEND_RE.test(stackText)) return { commands: node };
+  const dev = /\bfastapi\b/i.test(stackText)
+    ? "uvicorn <paquete>.main:app --reload"
+    : /\bdjango\b/i.test(stackText)
+      ? "python manage.py runserver"
+      : "python -m <paquete>";
+  const commands = {
+    install: 'python -m pip install -e ".[dev]"',
+    dev,
+    test: "pytest",
+    typecheck: /\bmypy\b/i.test(corpus) ? "ruff check . && mypy ." : "ruff check .",
+  };
+  return NODE_FRONTEND_RE.test(stackText) ? { commands, frontendCommands: node } : { commands };
 }
 
 function summarizeStack(input: MinimalHandoffInput, orm: DataContractOrm): string {
@@ -235,7 +269,12 @@ export function buildMinimalAgentsMd(input: MinimalAgentsMdInput): string {
     "## Stack y Comandos",
     `- **Stack:** ${input.stackSummary}`,
     `- **Persistencia:** ${input.orm === "prisma" ? "Prisma (`contracts/schema.prisma`)" : "SQL DDL (`contracts/schema.sql`)"}`,
-    `- **Comandos:** \`${input.commands.install}\` | \`${input.commands.dev}\` | \`${input.commands.test}\` | \`${input.commands.typecheck}\``,
+    `- **Comandos${input.frontendCommands ? " (backend)" : ""}:** \`${input.commands.install}\` | \`${input.commands.dev}\` | \`${input.commands.test}\` | \`${input.commands.typecheck}\``,
+    ...(input.frontendCommands
+      ? [
+          `- **Comandos (frontend):** \`${input.frontendCommands.install}\` | \`${input.frontendCommands.dev}\` | \`${input.frontendCommands.test}\` | \`${input.frontendCommands.typecheck}\``,
+        ]
+      : []),
     "",
     "## Contratos Locales (Autocontenidos)",
     ...fileLines,
@@ -363,13 +402,16 @@ export function buildMinimalExecutableHandoffFiles(input: MinimalHandoffInput): 
   // 8. AGENTS.md determinista ≤ 60 líneas
   const artifactPaths = files.map((f) => f.path).filter((p) => p !== ".theforge-project.json");
   const corpus = [mdd, input.architectureContent ?? "", input.tasksContent ?? ""].join("\n");
+  const stackSummary = summarizeStack(input, orm);
+  const detected = detectCommands(corpus, stackSummary);
   files.unshift({
     path: "AGENTS.md",
     content: buildMinimalAgentsMd({
       projectName: input.projectName,
-      stackSummary: summarizeStack(input, orm),
+      stackSummary,
       orm,
-      commands: detectCommands(corpus),
+      commands: detected.commands,
+      frontendCommands: detected.frontendCommands,
       artifactPaths,
     }),
   });

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { collectImplementationReadinessGaps } from "./implementation-readiness.js";
 import {
   systemSpecGraphSchema,
   systemSpecGraphToPag,
@@ -167,5 +168,39 @@ describe("systemSpecGraphSchema + validateSystemSpecGraph", () => {
     assert.ok(res.errors.some((e) => e.includes("GhostScreenEntity")));
     assert.ok(res.errors.some((e) => e.includes("super_ghost")));
     assert.ok(res.warnings.some((w) => w.includes("outOfScope")));
+  });
+});
+
+describe("collectImplementationReadinessGaps", () => {
+  it("un grafo con versiones, rol y eventos declarados no genera huecos", () => {
+    assert.deepEqual(collectImplementationReadinessGaps(buildSampleSystemSpec()), []);
+  });
+
+  it("detecta versiones por fijar y base de datos por definir", () => {
+    const spec = buildSampleSystemSpec();
+    spec.stack.runtime = "Python 3 (versión por fijar)";
+    spec.stack.database = "motor por definir";
+    spec.stack.packages = [{ name: "presidio-analyzer", version: "por fijar" }];
+    const gaps = collectImplementationReadinessGaps(spec);
+    assert.equal(gaps.length, 1);
+    assert.match(gaps[0]!.description, /sin versión fijada/);
+    assert.ok(gaps[0]!.refs.includes("presidio-analyzer"));
+  });
+
+  it("exige nombrar el rol de BD cuando hay append-only, y se resuelve con una envVar", () => {
+    const spec = buildSampleSystemSpec();
+    spec.invariants.push({ id: "inv-append", title: "Registro append-only", rule: "Solo INSERT y SELECT", entities: [] });
+    const gaps = collectImplementationReadinessGaps(spec);
+    assert.ok(gaps.some((g) => g.area === "security" && g.refs.includes("inv-append")));
+    spec.infra.envVars.push({ name: "DB_SERVICE_ROLE", required: true, example: "app_rw", description: "" });
+    assert.equal(collectImplementationReadinessGaps(spec).some((g) => g.area === "security"), false);
+  });
+
+  it("avisa de EDA sin eventos y lo resuelve con un ADR evento-*", () => {
+    const spec = buildSampleSystemSpec();
+    spec.adrs.push({ id: "adr-eda", title: "Event-Driven", decision: "Arquitectura event-driven con outbox", rationale: "x" });
+    assert.ok(collectImplementationReadinessGaps(spec).some((g) => /eventos/.test(g.description)));
+    spec.adrs.push({ id: "evento-documento-expirado", title: "Documento expirado", decision: "d", rationale: "r" });
+    assert.equal(collectImplementationReadinessGaps(spec).some((g) => /eventos/.test(g.description)), false);
   });
 });

@@ -21,11 +21,13 @@ export interface DocumentsForZip {
  * Genera un ZIP con todos los documentos que tengan contenido y dispara la descarga.
  * @param documents Contenidos actuales (store o project)
  * @param projectName Nombre del proyecto para el archivo .zip
+ * @param options `specEngineVersion: "V2"` omite `blueprint.md` (obsoleto respecto al MDD)
  * @returns true si se descargó al menos un documento, false si no había contenido
  */
 export async function downloadDocumentsZip(
   documents: DocumentsForZip,
   projectName: string,
+  options: { specEngineVersion?: string | null } = {},
 ): Promise<boolean> {
   const JSZip = await loadJsZip();
   const zip = new JSZip();
@@ -37,7 +39,9 @@ export async function downloadDocumentsZip(
     ["mdd.md", documents.mddContent ?? ""],
     ["design-system.md", documents.uxUiGuideContent ?? ""],
     ["pantallas.md", documents.uiScreensContent ?? ""],
-    ["blueprint.md", documents.blueprintContent ?? ""],
+    // En V2 el blueprint está oculto en el taller y suele ser de una generación anterior:
+    // contradice al MDD vigente (p. ej. OCR, Facade/BFF), así que no se exporta.
+    ["blueprint.md", options.specEngineVersion === "V2" ? "" : (documents.blueprintContent ?? "")],
     ["api-contracts.md", documents.apiContractsContent ?? ""],
     ["logic-flows.md", documents.logicFlowsContent ?? ""],
     ["tasks.md", documents.tasksContent ?? ""],
