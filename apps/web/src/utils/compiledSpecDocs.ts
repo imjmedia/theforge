@@ -80,6 +80,10 @@ export function compiledEmptyMessage(panel: V2CompiledReadonlyPanel): string {
 /** Aviso fijo que acompaña a todo documento compilado. */
 export const COMPILED_READONLY_NOTICE = "Documento compilado, solo lectura";
 
+/** Indica cómo llevar los compilados al repo (en V2 estos paneles no tienen botón de generar). */
+export const COMPILED_HANDOFF_HINT =
+  "Se genera solo desde el grafo del sistema. Para llevar estos archivos al repo usa «Llevar al repo» o el botón de descarga del encabezado.";
+
 /** Traduce el error de la ruta compilada a un mensaje de UI; indica si equivale a «vacío». */
 export function describeCompiledError(
   status: number | undefined,

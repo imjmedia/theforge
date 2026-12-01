@@ -32,6 +32,8 @@ export interface DownloadWorkshopProjectZipOptions {
   projectId: string | null | undefined;
   projectName: string;
   hasAgentGovernance: boolean;
+  /** Motor de spec del proyecto. En V2 el handoff compilado no depende de la gobernanza. */
+  specEngineVersion?: string | null;
   documents: DocumentsForZip;
   governanceScaffold?: AgentGovernanceScaffold | null;
   specKitInput?: SpecKitBundleInput | null;
@@ -115,9 +117,22 @@ export async function downloadRepoHandoffFromApi(
   return { ok: true };
 }
 
+export type WorkshopZipStrategy = "v2-handoff" | "governance-handoff" | "documents";
+
+/** Decide qué ZIP baja el header. En V2 el handoff compilado no depende de la gobernanza. */
+export function resolveWorkshopZipStrategy(input: {
+  projectId: string | null | undefined;
+  hasAgentGovernance: boolean;
+  specEngineVersion?: string | null;
+}): WorkshopZipStrategy {
+  if (!input.projectId?.trim()) return "documents";
+  if (input.specEngineVersion === "V2") return "v2-handoff";
+  return input.hasAgentGovernance ? "governance-handoff" : "documents";
+}
+
 /**
- * Descarga del header Workshop: handoff completo (spec-kit + gobernanza + docs/sdd) cuando
- * hay gobernanza; si falla el API, fallback client-side; sin gobernanza, solo documentos planos.
+ * Descarga del header Workshop: en V2 siempre el handoff compilado `minimal-executable`;
+ * en otros motores, handoff completo (spec-kit + gobernanza + docs/sdd) cuando hay gobernanza; si falla el API, fallback client-side; sin gobernanza, solo documentos planos.
  */
 export async function downloadWorkshopProjectZip(
   options: DownloadWorkshopProjectZipOptions,
@@ -125,7 +140,22 @@ export async function downloadWorkshopProjectZip(
   const pid = options.projectId?.trim();
   const name = options.projectName || "Workshop";
 
-  if (pid && options.hasAgentGovernance) {
+  // V2: el handoff `minimal-executable` se compila desde el grafo (schema.sql, openapi,
+  // AGENTS.md, .env.example, tasks) y no necesita gobernanza generada. Antes, sin ella, el
+  // botón caía al ZIP plano de .md sin contratos. Si falla, se informa en vez de degradar.
+  const strategy = resolveWorkshopZipStrategy({
+    projectId: pid,
+    hasAgentGovernance: options.hasAgentGovernance,
+    specEngineVersion: options.specEngineVersion,
+  });
+
+  if (pid && strategy === "v2-handoff") {
+    const apiResult = await downloadRepoHandoffFromApi(pid, name, "minimal-executable");
+    if (apiResult.ok) return { ok: true, kind: "repo-handoff" };
+    return { ok: false, kind: "none", error: apiResult.error };
+  }
+
+  if (pid && strategy === "governance-handoff") {
     const apiResult = await downloadRepoHandoffFromApi(pid, name);
     if (apiResult.ok) {
       return { ok: true, kind: "repo-handoff" };
@@ -156,7 +186,9 @@ export async function downloadWorkshopProjectZip(
     return { ok: false, kind: "none", error: apiResult.error };
   }
 
-  const docsOk = await downloadDocumentsZip(options.documents, name);
+  const docsOk = await downloadDocumentsZip(options.documents, name, {
+    specEngineVersion: options.specEngineVersion,
+  });
   return {
     ok: docsOk,
     kind: docsOk ? "documents" : "none",

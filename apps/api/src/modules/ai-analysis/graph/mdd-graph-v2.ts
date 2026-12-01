@@ -6,6 +6,7 @@ import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
 import {
+  collectImplementationReadinessGaps,
   compileSystemSpecBundle,
   evaluateSystemSpecSemaphore,
   systemSpecGraphSchema,
@@ -392,6 +393,9 @@ export function createMddGraphV2(options: MddGraphV2Options) {
     start("domain_auditor");
     const spec = state.systemSpecGraph;
     if (!spec) return {};
+    // Huecos deterministas (versiones sin fijar, rol de BD, eventos): se reportan siempre,
+    // aunque el auditor LLM falle, porque un agente implementador los tendría que inventar.
+    const readinessGaps = collectImplementationReadinessGaps(spec);
     const res = await invokeLlmStructured<AuditorOutput>({
       ...invokeOverrides,
       llm: auditorLlm,
@@ -406,12 +410,12 @@ export function createMddGraphV2(options: MddGraphV2Options) {
       if (res.reason === "aborted") throw createLlmAbortError("DomainAuditorV2");
       // El MDD ya está compilado: el auditor es opcional y su fallo no invalida el resultado.
       console.warn(`[MddV2] auditor omitido (${res.reason}): ${describeLlmFailure("Auditor", auditorBudgetMs, res)}`);
-      return { auditorRan: true };
+      return { auditorRan: true, ...(readinessGaps.length > 0 ? { auditorGaps: readinessGaps } : {}) };
     }
     return {
       auditorRan: true,
       auditorFeedback: res.value.summary,
-      auditorGaps: res.value.gaps,
+      auditorGaps: [...res.value.gaps, ...readinessGaps],
     };
   };
 

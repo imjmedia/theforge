@@ -9,6 +9,7 @@ import { Button, UnderlineTabs } from "@/components/ui";
 import MddViewer from "@/components/MddViewer";
 import { useCompiledSpec } from "@/hooks/useCompiledSpec";
 import {
+  COMPILED_HANDOFF_HINT,
   COMPILED_READONLY_NOTICE,
   buildCompiledDocSections,
   compiledEmptyMessage,
@@ -116,6 +117,7 @@ export function V2CompiledDocPanel({ panel, projectId, refreshKey = 0 }: V2Compi
         {COMPILED_READONLY_NOTICE}
         {compiled?.hash ? <span className="ml-1 font-mono opacity-70">· {compiled.hash.slice(0, 8)}</span> : null}
       </p>
+      <p className="text-xs text-[var(--muted-foreground)]">{COMPILED_HANDOFF_HINT}</p>
       <div className="flex flex-wrap items-center justify-between gap-2">
         {sections.length > 1 ? (
           <UnderlineTabs

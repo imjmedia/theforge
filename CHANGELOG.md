@@ -4,6 +4,32 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Fixed — Un MDD V2 de backend Python ya no recibe un AGENTS.md con comandos de Node
+
+- `detectCommands` siempre devolvía `pnpm install/dev/test/typecheck`, aun en GhostDoc (Python 3 + FastAPI + React/Vite), y el agente implementador recibía instrucciones contradictorias con el MDD. Ahora, si el stack declara Python/FastAPI/Django/Flask, el backend usa `pip`/`uvicorn`/`pytest`/`ruff` y, si hay React/Vite, se agrega una línea aparte «Comandos (frontend)» con el gestor Node. Stacks Node no cambian.
+- Los comandos Python son convenciones (`uvicorn <paquete>.main:app`, `pip install -e ".[dev]"`), no se verifican contra un repo real: el agente debe ajustarlos al layout que cree.
+- Specs nuevos en `minimal-handoff.util.spec.ts`.
+
+### Added — Huecos deterministas que el agente implementador tendría que inventar (versiones, rol de BD, eventos)
+
+- Nuevo `collectImplementationReadinessGaps` (shared-types), sin LLM y sin tocar el puntaje del semáforo: avisa de (1) versiones del stack «por fijar/por definir/latest» o motor de BD sin declarar, (2) restricción append-only/«solo INSERT y SELECT» sin ninguna variable de entorno que nombre el rol de servicio o de archivado, (3) arquitectura orientada a eventos sin ningún ADR `evento-*`.
+- El nodo `domain_auditor` del MDD V2 los agrega a `auditorGaps` siempre, también cuando el auditor LLM falla o agota presupuesto.
+- `architect-structured-v2.md` ahora exige versiones concretas, roles de BD como `infra.envVars` (+ GRANT en ADR) y eventos como ADR `evento-<nombre>`. Esto solo afecta a MDD generados desde ahora; los existentes (GhostDoc) hay que regenerarlos. Las detecciones son heurísticas por texto.
+
+### Fixed — El ZIP plano de documentos de V2 ya no incluye `blueprint.md` obsoleto
+
+- El blueprint está oculto en el taller V2 pero el ZIP de documentos lo exportaba tal cual, aun cuando contradecía al MDD vigente (OCR, Facade, BFF). Con `specEngineVersion: "V2"` se omite.
+
+### Changed — Los paneles compilados V2 explican cómo llevar los archivos al repo
+
+- «Contratos», «Infra (compilada)» y «AGENTS.md» no tienen botón de generar; ahora indican que se usa «Llevar al repo» o el botón de descarga del encabezado.
+
+### Fixed — El botón de descarga del taller entregaba el ZIP plano de `.md` en proyectos V2
+
+- `downloadWorkshopProjectZip` solo pedía el handoff al API si `hasAgentGovernance` era verdadero, pero en V2 la pestaña AGENTS.md es compilada y de solo lectura: nada genera `agentGovernanceContent`. Resultado: el header descargaba `*-documentos.zip` (8 `.md`) sin `schema.sql`, `openapi.yaml`, `AGENTS.md`, `.env.example` ni tareas, y el agente implementador trabajaba sin contratos.
+- Ahora, con `specEngineVersion === "V2"`, descarga siempre el handoff `minimal-executable` (no depende de la gobernanza). Si el API falla (p. ej. bloqueo del análisis SDD) muestra el error en vez de degradar en silencio al ZIP plano. V1 conserva el comportamiento anterior.
+- Spec nuevo `resolveWorkshopZipStrategy.spec.ts` (la decisión de qué ZIP bajar está en `resolveWorkshopZipStrategy`). No se probó la descarga real en el navegador.
+
 ### Fixed — Un MDD V2 sin la frase de cabecera ya no recibe las reparaciones de V1
 
 - `isCompiledSystemSpecMdd` solo buscaba «Generado determinísticamente desde SystemSpecGraph», línea que se pierde al reescribir el preámbulo (gobernanza, chat, regenerar sección). Sin ella el MDD V2 caía en V1 y recibía tablas stub (`bullmq`, `dokploy`, `jwt`, `stripe`), endpoints «coherence auto» y tablas «journey core». Ahora también reconoce «compilado determinísticamente desde SystemSpecGraph», marca que conservan los contratos Prisma/SQL.
