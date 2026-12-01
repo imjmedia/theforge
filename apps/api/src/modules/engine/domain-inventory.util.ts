@@ -164,6 +164,10 @@ const STACK_TECH_NAMES = new Set([
   "postgresql", "mysql", "mongodb", "pnpm", "npm", "yarn", "tailwind", "prisma", "typeorm",
   "sqlalchemy", "pydantic", "pytest", "jest", "vitest", "webpack", "kubernetes", "nginx", "spacy",
   "presidio", "openpyxl", "pymupdf", "apscheduler", "slowapi", "zod", "axios",
+  "bullmq", "dokploy", "jwt", "stripe", "argon2", "otplib", "bcrypt", "passport", "oauth", "totp",
+  "sendgrid", "mailgun", "smtp", "imap", "openai", "anthropic", "openrouter", "tokenlab", "traefik",
+  "prometheus", "grafana", "sentry", "swagger", "openapi", "mermaid", "graphql", "grpc", "rabbitmq",
+  "kafka", "elasticsearch", "tanstack", "zustand", "shadcn", "eslint", "prettier", "turbo",
 ]);
 
 /** True si el candidato es una tecnología del stack (también en plural, p. ej. «pythons»). */

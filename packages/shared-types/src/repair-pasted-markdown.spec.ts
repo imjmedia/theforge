@@ -561,3 +561,11 @@ describe("reglas de cliente retiradas: la entrada se conserva", () => {
     assert.match(repairOrphanSqlBlocks("Intro\n\nCREATE TABLE x (\n id UUID\n);\n\n## Fin"), /```sql\nCREATE TABLE x/);
   });
 });
+
+describe("repairPastedMarkdown conserva la llave final de un fence prisma", () => {
+  it("no elimina el } que cierra el último modelo", () => {
+    const md = "## 3. Modelo\n\n```prisma\nmodel A {\n  id String @id\n  @@map(\"a\")\n}\n\nmodel B {\n  id String @id\n  @@map(\"b\")\n}\n```\n\n### Diagrama\n\ntexto\n";
+    const out = repairPastedMarkdown(md);
+    assert.match(out, /@@map\("b"\)\n\}\n```/);
+  });
+});

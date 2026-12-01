@@ -22,3 +22,9 @@ describe("tecnologías del stack no son entidades", () => {
     for (const t of ["python", "react", "vite"]) assert.ok(!names.includes(t), t);
   });
 });
+
+describe("isStackTechName (dependencias fijadas)", () => {
+  it("bullmq, dokploy, jwt y stripe no son entidades", () => {
+    for (const t of ["bullmq", "dokploy", "jwt", "stripe"]) assert.equal(isStackTechName(t), true);
+  });
+});

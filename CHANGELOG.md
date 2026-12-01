@@ -4,6 +4,18 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Fixed — Un MDD V2 sin la frase de cabecera ya no recibe las reparaciones de V1
+
+- `isCompiledSystemSpecMdd` solo buscaba «Generado determinísticamente desde SystemSpecGraph», línea que se pierde al reescribir el preámbulo (gobernanza, chat, regenerar sección). Sin ella el MDD V2 caía en V1 y recibía tablas stub (`bullmq`, `dokploy`, `jwt`, `stripe`), endpoints «coherence auto» y tablas «journey core». Ahora también reconoce «compilado determinísticamente desde SystemSpecGraph», marca que conservan los contratos Prisma/SQL.
+- `STACK_TECH_NAMES` incorpora tecnologías de «Dependencias Fijadas» (`bullmq`, `dokploy`, `jwt`, `stripe`, `argon2`, `otplib`, proveedores de email/IA, etc.).
+- Specs nuevos. Los proyectos ya contaminados se limpian con «Regenerar sección 3/4» (recompila desde el grafo).
+
+### Fixed — El formateo de persistencia borraba la `}` final del último modelo Prisma
+
+- `repairStackedCodeFences` (shared-types) reemplazaba `\n}\n```\n` por un cierre de fence sin llave salvo que la línea previa pareciera JSON. En un fence ```prisma el último modelo (`@@map("audit_logs")` + `}`) perdía su llave y el schema quedaba inválido. Ahora solo actúa en fences sin lenguaje o ```json.
+- Spec nuevo en `repair-pasted-markdown.spec.ts`.
+- Causa del 88 % en MDD V2 contaminado (diagnóstico, sin cambio): los stubs `CREATE TABLE` disparan `mermaidParityGap` (−8: el ER lista tablas que ningún `CREATE TABLE` declara) y falta manifiesto JSON de infra (−4). Desaparece al no inyectar los stubs.
+
 ### Fixed — El ER del MDD V2 usa los mismos nombres de tabla que el SQL
 
 - `compileSystemSpecToMermaidEr` derivaba el id de entidad del nombre lógico en mayúsculas (`SESION_OIDCLOCAL`, `DOCUMENTO`), distinto de la tabla del DDL (`sesiones_oidc_local`, `documentos`). Ahora usa `resolvePagTableName`, igual que `compile-sql-ddl`. Spec actualizado y uno nuevo.
