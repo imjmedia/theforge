@@ -382,6 +382,10 @@ export function repairStackedCodeFences(text: string): string {
   out = out.replace(/(\*\*Response \d+:\*\*)\s*\n+```\s*\n+(?=\{)/gi, "$1\n\n```json\n");
   out = out.replace(/(\*\*Response \d+:\*\*)\s*\n+```\s*\n+```json/gi, "$1\n\n```json");
   out = out.replace(/\n\}\s*\n```\s*\n/g, (match, offset) => {
+    // La `}` que cierra un modelo Prisma, un bloque TS/CSS, etc. es legítima: solo se repara dentro de fences
+    // sin lenguaje o ```json (el cierre empieza 3 caracteres después de `\n}\n`).
+    const openLang = openFenceLangBeforeCloseLine(out, offset + 3);
+    if (openLang != null && openLang !== "" && openLang.toLowerCase() !== "json") return match;
     const before = out.slice(0, offset);
     const prevLines = before.split("\n").map((l) => l.trim()).filter(Boolean);
     const prev = prevLines[prevLines.length - 1] ?? "";
