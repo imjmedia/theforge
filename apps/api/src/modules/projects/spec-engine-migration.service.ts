@@ -31,13 +31,15 @@ import {
   systemSpecGraphSchema,
   systemSpecGraphToPag,
   validateSystemSpecGraph,
+  type BulkSpecEngineMigrationResult,
   type RollbackSpecEngineMigrationBody,
   type SpecEngineMigrationPreview,
   type SpecEngineMigrationStatus,
+  type StartBulkSpecEngineMigrationBody,
   type StartSpecEngineMigrationBody,
   type SystemSpecGraph,
 } from "@theforge/shared-types";
-import { getRequestUserId } from "../../common/request-user.store.js";
+import { getRequestUserId, getRequestUserRole } from "../../common/request-user.store.js";
 import { PrismaService } from "../../prisma/prisma.service.js";
 import { SpecMigrationService } from "../ai-analysis/spec-migration/spec-migration.service.js";
 import { DeliverablesQueueService } from "./deliverables-queue.service.js";
@@ -179,6 +181,88 @@ export class SpecEngineMigrationService {
       return this.startClone(project);
     }
     return this.startOnProject(project.id, "in-place");
+  }
+
+  /**
+   * Migración automática V1 → V2 para uno, varios o todos los proyectos elegibles.
+   * - `dryRun: true`: devuelve el plan (`eligible` / `skipped`) sin encolar jobs ni invocar LLM.
+   * - `dryRun: false`: exige `confirm: true` y encola cada proyecto elegible de forma aislada
+   *   (con su propio candado `SpecEngineMigration_project_active_key` y snapshots de rollback).
+   */
+  async startBulk(body: StartBulkSpecEngineMigrationBody): Promise<BulkSpecEngineMigrationResult> {
+    if (!body.dryRun && body.confirm !== true) {
+      throw new UnprocessableEntityException({
+        code: "SPEC_ENGINE_BULK_CONFIRM_REQUIRED",
+        message: "Se requiere confirm: true para ejecutar la migración en bloque (o usa dryRun: true para previsualizar).",
+      });
+    }
+
+    const userId = getRequestUserId();
+    const role = getRequestUserRole();
+    const isAdmin = role === "admin" || role === "super_admin";
+
+    const where: Prisma.ProjectWhereInput = {
+      archivedAt: null,
+      specEngineVersion: "V1",
+      ...(body.projectIds?.length ? { id: { in: body.projectIds } } : {}),
+      ...(!isAdmin ? { userId } : {}),
+    };
+
+    const candidates = await this.prisma.project.findMany({
+      where,
+      select: { id: true, name: true },
+      orderBy: { createdAt: "asc" },
+      take: body.limit,
+    });
+
+    const result: BulkSpecEngineMigrationResult = {
+      dryRun: body.dryRun,
+      mode: body.mode,
+      totalScanned: candidates.length,
+      started: [],
+      eligible: [],
+      skipped: [],
+      failed: [],
+    };
+
+    for (const candidate of candidates) {
+      try {
+        const preview = await this.preview(candidate.id);
+        if (!preview.eligible) {
+          result.skipped.push({
+            projectId: candidate.id,
+            projectName: candidate.name,
+            reasons: preview.blockers,
+          });
+          continue;
+        }
+        if (body.dryRun) {
+          result.eligible.push({
+            projectId: candidate.id,
+            projectName: candidate.name,
+            estimatedTokens: preview.estimatedTokens,
+            warnings: preview.warnings,
+          });
+          continue;
+        }
+        const started = await this.start(candidate.id, { mode: body.mode });
+        result.started.push({
+          projectId: candidate.id,
+          projectName: candidate.name,
+          targetProjectId: started.projectId,
+          migrationId: started.migrationId,
+          jobId: started.jobId,
+        });
+      } catch (err) {
+        result.failed.push({
+          projectId: candidate.id,
+          projectName: candidate.name,
+          error: sanitizeMigrationError(err instanceof Error ? err.message : String(err)),
+        });
+      }
+    }
+
+    return result;
   }
 
   /** Cancela una migración PENDING/RUNNING; el job la detecta entre fases. */

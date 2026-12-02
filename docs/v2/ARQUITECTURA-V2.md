@@ -103,4 +103,4 @@ Permite pasar un proyecto V1 existente (no LEGACY) al motor V2. Uso y errores: `
   - `SpecEngineMigrationStageSnapshot`: estado previo de cada etapa para el rollback.
 - **Índice único parcial** `SpecEngineMigration_project_active_key` (un solo `PENDING`/`RUNNING` por proyecto): se crea en SQL crudo y **Prisma no lo modela**, por lo que `prisma db push --accept-data-loss` puede eliminarlo (posible drift). `docker/entrypoint-full.sh` lo reaplica tras el `db push`.
 - **Candado y reaper:** `SpecEngineMigrationGuard` consulta la BD (no memoria) para bloquear escrituras; los eventos `failed`/`stalled` de la cola y un reaper por latido (`SPEC_ENGINE_MIGRATION_STALE_MINUTES`, default 15) liberan migraciones huérfanas.
-- **Sin verificar:** la migración SQL no se ha probado contra un Postgres real.
+- **Verificación en PostgreSQL real:** validada contra PostgreSQL 15 con el script automatizado `packages/database/scripts/verify-spec-engine-migration.sh` (`prisma migrate deploy` completo, idempotencia con `safe-schema-sync.sql`, prueba funcional del índice único parcial `23505` y prueba de `prisma db push`).

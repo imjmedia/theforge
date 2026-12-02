@@ -3,6 +3,7 @@ import type { PagEntity, ProjectArchitectureGraph } from "./project-architecture
 import type { HandoffProfile, SpecEngineVersion } from "./project.js";
 import { extractMddSection, type SpecKitBundleFile } from "./spec-kit-bundle.js";
 import { resolveTasksForConsume } from "./tasks-resolve.js";
+import { enrichTasksJsonWithVerificationCommands } from "./task-verification.util.js";
 import { splitPantallasAndUiProject } from "./ui-screens-export.js";
 
 export type DataContractOrm = "prisma" | "sql";
@@ -362,7 +363,10 @@ export function buildMinimalExecutableHandoffFiles(input: MinimalHandoffInput): 
     }
   }
 
-  // 5. Tareas (TASKS.md + tasks.json)
+  // 5. Tareas (TASKS.md + tasks.json enriquecido con verificationCommands)
+  const corpus = [mdd, input.architectureContent ?? "", input.tasksContent ?? ""].join("\n");
+  const stackSummary = summarizeStack(input, orm);
+  const detected = detectCommands(corpus, stackSummary);
   const tasksResolved = resolveTasksForConsume({
     tasksContent: input.tasksContent,
     tasksJson: input.tasksJson,
@@ -371,9 +375,22 @@ export function buildMinimalExecutableHandoffFiles(input: MinimalHandoffInput): 
     files.push({ path: "TASKS.md", content: `${tasksResolved.markdown!.trim()}\n` });
   }
   if (tasksResolved.hasTasksJson && tasksResolved.tasksJson) {
+    const enrichedTasksJson = enrichTasksJsonWithVerificationCommands(tasksResolved.tasksJson, {
+      orm,
+      commands: {
+        test: detected.commands.test,
+        typecheck: detected.commands.typecheck,
+      },
+      endpoints: (pag?.endpoints ?? []).map((ep) => ({
+        method: ep.method,
+        path: ep.path,
+        auth: ep.authRequired,
+        targetEntity: ep.targetEntity,
+      })),
+    });
     files.push({
       path: "tasks.json",
-      content: `${JSON.stringify(tasksResolved.tasksJson, null, 2)}\n`,
+      content: `${JSON.stringify(enrichedTasksJson, null, 2)}\n`,
     });
   }
 
@@ -401,9 +418,6 @@ export function buildMinimalExecutableHandoffFiles(input: MinimalHandoffInput): 
 
   // 8. AGENTS.md determinista ≤ 60 líneas
   const artifactPaths = files.map((f) => f.path).filter((p) => p !== ".theforge-project.json");
-  const corpus = [mdd, input.architectureContent ?? "", input.tasksContent ?? ""].join("\n");
-  const stackSummary = summarizeStack(input, orm);
-  const detected = detectCommands(corpus, stackSummary);
   files.unshift({
     path: "AGENTS.md",
     content: buildMinimalAgentsMd({

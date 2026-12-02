@@ -1,6 +1,6 @@
 {
   "name": "@theforge/shared-types",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "author": "Jorge Correa <jcorrea@e-personal.net>",
@@ -156,6 +156,16 @@
       "require": {
         "types": "./dist-cjs/document-ast/index.d.ts",
         "default": "./dist-cjs/document-ast/index.js"
+      }
+    },
+    "./mermaid-ui-core": {
+      "import": {
+        "types": "./dist/mermaid-ui-core.d.ts",
+        "default": "./dist/mermaid-ui-core.js"
+      },
+      "require": {
+        "types": "./dist-cjs/mermaid-ui-core.d.ts",
+        "default": "./dist-cjs/mermaid-ui-core.js"
       }
     }
   },

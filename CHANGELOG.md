@@ -4,6 +4,37 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+## [v2.1.0] — 2026-12-01
+
+### Added — Migración automática V1 → V2 desde la UI (uno a uno o en bloque)
+
+- Nuevo endpoint `POST /projects/spec-engine/migrate-bulk` (`SpecEngineMigrationService.startBulk`) con contratos Zod (`startBulkSpecEngineMigrationBodySchema` / `bulkSpecEngineMigrationResultSchema`): soporta vista previa sin LLM (`dryRun: true`), lista explícita de proyectos (`projectIds`) o migración en bloque de todos los proyectos `V1` elegibles, con aislamiento de fallos por proyecto, candado `SpecEngineMigration_project_active_key` y snapshots de rollback.
+- Nuevo modal `BulkMigrateEngineDialog` accesible desde el botón **«Migrar a V2 (N)»** en `DashboardPanelHeader`: vista previa automática, selección con checkboxes (uno, varios o todos), selector de modo (`in-place` / `clone`) y monitoreo de progreso en vivo por proyecto.
+- Pruebas unitarias en `spec-engine-migration.service.spec.ts`.
+
+### Added — Comandos de verificación automatizables por tarea (`verificationCommands`)
+
+- Nuevo utilitario determinista `packages/shared-types/src/task-verification.util.ts` (`deriveTaskVerificationCommands`, `enrichTasksJsonWithVerificationCommands`): deriva comandos mecánicos por tarea (`npx prisma validate`, `typecheck`, tests focalizados y smoke checks `curl` desde los endpoints del grafo) preservando los comandos explícitos de la tarea.
+- Integrado en el handoff `minimal-executable` (`minimal-handoff.util.ts` al exportar `tasks.json`) y en la herramienta MCP `get_task_context` (`packages/mcp-server/src/tools/system-spec.tools.ts`).
+
+### Added — Feedback bidireccional Agent-to-Spec v2 en MCP (`propose_spec_delta`)
+
+- Nuevo contrato tipado `specDeltaProposalSchema` + `buildDocumentationGapPayloadFromSpecDelta` (`packages/shared-types/src/system-spec/spec-delta.ts`).
+- Nueva herramienta MCP `propose_spec_delta` en `system-spec.tools.ts`: permite a los agentes en Cursor/IDE proponer deltas estructurados o reportar bloqueos contra `SystemSpecGraph` enviándolos a la cola HITL de Workshop (`DocumentationGap`) con validación referencial previa.
+
+### Added — Validación automatizada de migración SQL en PostgreSQL real
+
+- Nuevo script `packages/database/scripts/verify-spec-engine-migration.sh`: verifica en una base de datos temporal aislada `prisma migrate deploy` (54 migraciones), idempotencia de `20261130120000_spec_engine_migration` y `safe-schema-sync.sql`, enforcement del índice único parcial `SpecEngineMigration_project_active_key` (`23505`) y recuperación tras `prisma db push`.
+- Eliminado directorio vacío huérfano `packages/database/migrations/20260327120000_ensure_pg_enums_idempotent/` que provocaba error `P3015` en `prisma migrate deploy`.
+
+### Architecture — Desacople Fase 5 (Oleadas 5A–5D) para retiro seguro de fontanería v1
+
+- **Oleada 5A:** `formatDocumentMarkdown` incorpora `skipV1Repairers` / `specEngineVersion: "V2"` para omitir por completo `repairPastedMarkdown`, `repairCollapsedSql` y heurísticas v1 sobre documentos compilados.
+- **Oleada 5B:** `mdd-graph.ts` (v1) marcado `@deprecated` (confirmado único consumidor runtime en `ai-analysis.service.ts`).
+- **Oleada 5C:** extraído `packages/shared-types/src/mermaid-ui-core.ts` (subpath `@theforge/shared-types/mermaid-ui-core`) y migrado `ExcalidrawDiagramBlock.tsx` para no arrastrar las ~2,900 líneas de heurísticas v1 de `mermaid.ts`.
+- **Oleada 5D:** `ProjectDeliverableGateService.assertDeliverablesMddGate` evalúa proyectos `V2` directamente sobre `SystemSpecGraph` (`validateSystemSpecGraph` + `evaluateSystemSpecSemaphore`), eliminando la dependencia de `ConformanceService` en `V2`.
+- Auditoría y hoja de ruta en `docs/v2/FASE-5-RETIRO-V1-AUDITORIA.md`.
+
 ### Fixed — Un MDD V2 de backend Python ya no recibe un AGENTS.md con comandos de Node
 
 - `detectCommands` siempre devolvía `pnpm install/dev/test/typecheck`, aun en GhostDoc (Python 3 + FastAPI + React/Vite), y el agente implementador recibía instrucciones contradictorias con el MDD. Ahora, si el stack declara Python/FastAPI/Django/Flask, el backend usa `pip`/`uvicorn`/`pytest`/`ruff` y, si hay React/Vite, se agrega una línea aparte «Comandos (frontend)» con el gestor Node. Stacks Node no cambian.

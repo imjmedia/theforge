@@ -1,7 +1,7 @@
 /**
  * Dashboard projects panel header: integrated title, copy, and actions.
  */
-import { Loader2, Plus, RefreshCw, BookOpen, Upload } from "lucide-react";
+import { Loader2, Plus, RefreshCw, BookOpen, Upload, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui";
 
 export interface DashboardPanelHeaderProps {
@@ -11,6 +11,8 @@ export interface DashboardPanelHeaderProps {
   onOpenTutorial?: () => void;
   onImportProject?: () => void;
   onImportIntegrationPair?: () => void;
+  onBulkMigrateV2?: () => void;
+  v1ProjectCount?: number;
 }
 
 export function DashboardPanelHeader({
@@ -20,6 +22,8 @@ export function DashboardPanelHeader({
   onOpenTutorial,
   onImportProject,
   onImportIntegrationPair,
+  onBulkMigrateV2,
+  v1ProjectCount = 0,
 }: DashboardPanelHeaderProps) {
   return (
     <header className="flex flex-col gap-3 border-b border-[var(--border)] pb-4 sm:flex-row sm:items-end sm:justify-between sm:gap-4 sm:pb-5">
@@ -95,6 +99,18 @@ export function DashboardPanelHeader({
           <Upload className="h-4 w-4 shrink-0" aria-hidden />
           Importar
         </Button>
+        {onBulkMigrateV2 && v1ProjectCount > 0 ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="hidden w-full touch-manipulation min-h-11 sm:inline-flex sm:w-auto sm:min-h-10"
+            onClick={onBulkMigrateV2}
+            disabled={loading}
+          >
+            <Sparkles className="h-4 w-4 shrink-0 text-[var(--primary)]" aria-hidden />
+            Migrar a V2 ({v1ProjectCount})
+          </Button>
+        ) : null}
         {onImportIntegrationPair ? (
           <Button
             type="button"

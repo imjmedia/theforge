@@ -11,3 +11,4 @@ export * from "./compilers/compile-system-spec-bundle.js";
 export * from "./pag-to-seed-spec.js";
 export * from "./merge-locked-spec.js";
 export * from "./implementation-readiness.js";
+export * from "./spec-delta.js";

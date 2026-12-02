@@ -2,7 +2,14 @@ import { ConflictException, Inject, Injectable, Logger, forwardRef } from "@nest
 import { ConfigService } from "@nestjs/config";
 import { ComplexityLevel, type Project, type Stage } from "@theforge/database";
 import type { Estimation } from "@theforge/database";
-import type { MddDeliveryGateResult, MddSemaphoreVerdict, SemaphoreStatus } from "@theforge/shared-types";
+import {
+  evaluateSystemSpecSemaphore,
+  systemSpecGraphSchema,
+  validateSystemSpecGraph,
+  type MddDeliveryGateResult,
+  type MddSemaphoreVerdict,
+  type SemaphoreStatus,
+} from "@theforge/shared-types";
 import {
   buildMddDeliveryGateConflictBody,
   DELIVERABLES_GATE_ERR,
@@ -97,6 +104,49 @@ export class ProjectDeliverableGateService {
     const mdd = pickMddFromStages(project.stages).trim();
     const cx = project.complexity ?? ComplexityLevel.HIGH;
     const requireGreen = this.config.get<boolean>("DELIVERABLES_GATE_REQUIRE_GREEN", false);
+
+    // Fase 5 (Oleada 5D): en proyectos V2 con SystemSpecGraph válido, evaluar gate de forma
+    // 100% determinista sobre el grafo y omitir por completo ConformanceService / heurísticas v1.
+    if (project.specEngineVersion === "V2" && stage?.systemSpecGraph != null) {
+      const parsedSpec = systemSpecGraphSchema.safeParse(stage.systemSpecGraph);
+      if (parsedSpec.success) {
+        const validation = validateSystemSpecGraph(parsedSpec.data);
+        const verdict = evaluateSystemSpecSemaphore(parsedSpec.data, {
+          profile: cx,
+          source: "persisted",
+          requireGreenForDeliverables: requireGreen,
+        });
+        const v2Gate: MddDeliveryGateResult = {
+          ok: validation.ok,
+          score: verdict.components.mddQuality,
+          blockers: validation.ok ? [] : validation.errors,
+          warnings: validation.warnings ?? [],
+        };
+        if (stage.id) void this.mddPersist.persistMddDeliveryGateSnapshot(stage.id, v2Gate);
+        if (acknowledgeGaps) {
+          this.logger.log(`[Semaphore V2] gate-skip projectId=${project.id} acknowledgeGaps`);
+          return;
+        }
+        if (!v2Gate.ok) {
+          this.logger.warn(
+            `[Semaphore V2] gate-block rule=system_spec projectId=${project.id} reasons=${v2Gate.blockers.length}`,
+          );
+          throw new ConflictException(buildMddDeliveryGateConflictBody(v2Gate));
+        }
+        if (requireGreen && !verdict.deliverablesGate.allowed) {
+          this.logger.warn(
+            `[Semaphore V2] gate-block rule=${verdict.deliverablesGate.rule} projectId=${project.id}`,
+          );
+          throw new ConflictException(
+            buildMddDeliveryGateConflictBody(v2Gate, verdict.deliverablesGate.reasons.join("; "), {
+              deliverablesGate: this.deliverablesGateDetail(verdict, true),
+              code: DELIVERABLES_GATE_ERR,
+            }),
+          );
+        }
+        return;
+      }
+    }
 
     if (!mdd) {
       if (cx !== ComplexityLevel.HIGH) return;

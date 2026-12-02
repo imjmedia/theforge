@@ -59,6 +59,14 @@ export interface FormatDocumentMarkdownOptions {
    * formateo (región descartada). El bloque se reinserta al final del documento en vez de perderse.
    */
   onMermaidReinserted?: (info: { index: number; block: string }) => void;
+  /**
+   * Fase 5 (Oleada 5A): omite los reparadores heurísticos v1 (`repairPastedMarkdown`,
+   * `repairCollapsedSql`, `normalizeMermaidInDocument`, etc.) cuando el documento proviene
+   * de compiladores deterministas v2. Solo normaliza saltos de línea, fence exterior y stamp.
+   */
+  skipV1Repairers?: boolean;
+  /** Atajo equivalente a `skipV1Repairers: true` cuando vale `"V2"`. */
+  specEngineVersion?: "V1" | "V2";
 }
 
 // Marcadores en caracteres de uso privado: ninguna reparación los interpreta como markdown ni los recorta.
@@ -157,11 +165,33 @@ function unmaskMermaidFences(
   return out;
 }
 
+function formatDocumentBodyV2Bypass(text: string): string {
+  const normalized = text.replace(/\r\n?/g, "\n").trim();
+  if (!normalized) return "";
+  const initialPeel = peelTheforgeDocStamp(normalized);
+  const docStamp =
+    initialPeel.stamp.includes("theforge-doc:created=") && !/\s---\s+#{1,6}\s/.test(initialPeel.stamp)
+      ? initialPeel.stamp
+      : normalized.match(THEFORGE_DOC_META_COMMENT_RE)?.[0] ?? "";
+  let body = peelDocumentBodyForPersist(normalized).trim();
+  if (/^```(?:markdown|md)?\s*\n/i.test(body) && /\n```\s*$/i.test(body)) {
+    body = body
+      .replace(/^```(?:markdown|md)?\s*\n/i, "")
+      .replace(/\n```\s*$/i, "")
+      .trim();
+  }
+  body = body.replace(/\n{3,}/g, "\n\n");
+  return reattachTheforgeDocStamp(docStamp, body);
+}
+
 export function formatDocumentMarkdown(
   text: string,
   opts: FormatDocumentMarkdownOptions = {},
 ): string {
   if (!text) return "";
+  if (opts.skipV1Repairers || opts.specEngineVersion === "V2") {
+    return formatDocumentBodyV2Bypass(text);
+  }
   if (opts.mermaid === "preserve") {
     const { masked, blocks } = maskMermaidFences(text);
     return unmaskMermaidFences(formatDocumentBody(masked, true), blocks, opts.onMermaidReinserted);

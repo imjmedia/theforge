@@ -45,6 +45,7 @@ import {
   resolveClarificationsBodySchema,
   tasksToIssuesBodySchema,
   clearMddDependentDeliverablesBodySchema,
+  startBulkSpecEngineMigrationBodySchema,
   startSpecEngineMigrationBodySchema,
   rollbackSpecEngineMigrationBodySchema,
   HandoffProfileEnum,
@@ -84,6 +85,15 @@ export class ProjectsController {
   @Post("merge")
   mergeProjects(@Body() body: unknown) {
     return this.projectMerge.merge(body);
+  }
+
+  /** Migración automática V1 → V2 en bloque o por lista de IDs (soporta `dryRun: true`). */
+  @ProjectAccessExempt("migración en bloque V1→V2: el servicio acota por userId (salvo admin/super_admin) y valida elegibilidad por proyecto")
+  @HttpCode(202)
+  @Post("spec-engine/migrate-bulk")
+  startBulkSpecEngineMigration(@Body() body: unknown) {
+    const parsed = startBulkSpecEngineMigrationBodySchema.parse(body ?? {});
+    return this.specEngineMigration.startBulk(parsed);
   }
 
   @ProjectAccessExempt("crea un proyecto nuevo del actor; no hay proyecto previo que autorizar")

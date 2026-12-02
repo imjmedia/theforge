@@ -80,3 +80,57 @@ export const specEngineMigrationStatusSchema = z.object({
   finishedAt: z.string().optional(),
 });
 export type SpecEngineMigrationStatus = z.infer<typeof specEngineMigrationStatusSchema>;
+
+/** Cuerpo de `POST /projects/spec-engine/migrate-bulk` (uno a uno o en bloque). */
+export const startBulkSpecEngineMigrationBodySchema = z.object({
+  /** Obligatorio (`true`) cuando `dryRun` es `false`. */
+  confirm: z.boolean().optional(),
+  /** Modo de migración aplicado a cada proyecto elegible (default: `in-place`). */
+  mode: specEngineMigrationModeSchema.default("in-place"),
+  /** IDs específicos (uno o varios). Si se omite, evalúa todos los proyectos V1 accesibles. */
+  projectIds: z.array(z.string().min(1)).max(200).optional(),
+  /** Si es `true`, devuelve el plan sin encolar jobs ni invocar LLM. */
+  dryRun: z.boolean().default(false),
+  /** Tope máximo de proyectos a evaluar en esta ejecución (default: 50, máx: 200). */
+  limit: z.number().int().min(1).max(200).default(50),
+});
+export type StartBulkSpecEngineMigrationBody = z.infer<typeof startBulkSpecEngineMigrationBodySchema>;
+
+/** Respuesta de `POST /projects/spec-engine/migrate-bulk`. */
+export const bulkSpecEngineMigrationResultSchema = z.object({
+  dryRun: z.boolean(),
+  mode: specEngineMigrationModeSchema,
+  totalScanned: z.number().int().nonnegative(),
+  started: z.array(
+    z.object({
+      projectId: z.string(),
+      projectName: z.string(),
+      targetProjectId: z.string(),
+      migrationId: z.string(),
+      jobId: z.string(),
+    }),
+  ),
+  eligible: z.array(
+    z.object({
+      projectId: z.string(),
+      projectName: z.string(),
+      estimatedTokens: z.number().int().nonnegative(),
+      warnings: z.array(z.string()),
+    }),
+  ),
+  skipped: z.array(
+    z.object({
+      projectId: z.string(),
+      projectName: z.string(),
+      reasons: z.array(z.string()),
+    }),
+  ),
+  failed: z.array(
+    z.object({
+      projectId: z.string(),
+      projectName: z.string(),
+      error: z.string(),
+    }),
+  ),
+});
+export type BulkSpecEngineMigrationResult = z.infer<typeof bulkSpecEngineMigrationResultSchema>;

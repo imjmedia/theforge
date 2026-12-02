@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ConflictException, UnprocessableEntityException } from "@nestjs/common";
 import { Prisma } from "@theforge/database";
-import { requestUserStore } from "../../common/request-user.store.js";
+import { requestUserStore, runWithRequestUser } from "../../common/request-user.store.js";
 import { systemSpecGraphSchema, type SystemSpecGraph } from "@theforge/shared-types";
 import {
   SpecEngineMigrationService,
@@ -960,5 +960,100 @@ describe("sanitizeMigrationError", () => {
     assert.doesNotMatch(out, /https?:|abc\.def|k123|sk-1234|AAAAAAAAAA/);
     assert.ok(sanitizeMigrationError("z ".repeat(500)).length <= 300);
     assert.equal(sanitizeMigrationError("PAG_MISSING"), "PAG_MISSING");
+  });
+});
+
+describe("SpecEngineMigrationService.startBulk (migración automática uno a uno o en bloque)", () => {
+  const makeBulkService = (
+    candidates: Array<{ id: string; name: string }>,
+    previews: Record<string, { eligible: boolean; blockers: string[]; warnings: string[]; estimatedTokens: number }>,
+    starts: Record<string, { projectId: string; migrationId: string; jobId: string } | Error> = {},
+  ) => {
+    const prisma = {
+      project: {
+        findMany: async () => candidates,
+      },
+    } as never;
+    const svc = new SpecEngineMigrationService(
+      prisma,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    svc.preview = async (id: string) => ({
+      stages: [],
+      hiddenDocuments: [],
+      staleDocuments: [],
+      hasIntegrationLinks: false,
+      ...(previews[id] ?? { eligible: false, blockers: ["unknown"], warnings: [], estimatedTokens: 0 }),
+    });
+    svc.start = async (id: string) => {
+      const res = starts[id];
+      if (res instanceof Error) throw res;
+      if (!res) throw new Error(`unexpected start(${id})`);
+      return res;
+    };
+    return svc;
+  };
+
+  it("rechaza dryRun=false sin confirm=true (422)", async () => {
+    const svc = makeBulkService([], {});
+    await rejects(
+      svc.startBulk({ dryRun: false, mode: "in-place", limit: 10 }),
+      UnprocessableEntityException,
+    );
+  });
+
+  it("dryRun=true clasifica elegibles y omitidos sin invocar start()", async () => {
+    const svc = makeBulkService(
+      [
+        { id: "p1", name: "Billing" },
+        { id: "p2", name: "LegacyERP" },
+      ],
+      {
+        p1: { eligible: true, blockers: [], warnings: ["w1"], estimatedTokens: 4200 },
+        p2: { eligible: false, blockers: ["LEGACY no migrable"], warnings: [], estimatedTokens: 0 },
+      },
+    );
+    const out = await runWithRequestUser("u1", () =>
+      svc.startBulk({ dryRun: true, mode: "in-place", limit: 50 }),
+    );
+    assert.equal(out.dryRun, true);
+    assert.equal(out.totalScanned, 2);
+    assert.equal(out.eligible.length, 1);
+    assert.equal(out.eligible[0]?.projectId, "p1");
+    assert.equal(out.skipped.length, 1);
+    assert.equal(out.skipped[0]?.projectId, "p2");
+    assert.equal(out.started.length, 0);
+  });
+
+  it("dryRun=false con confirm=true encola elegibles y aísla fallos por proyecto", async () => {
+    const svc = makeBulkService(
+      [
+        { id: "p1", name: "Billing" },
+        { id: "p2", name: "Broken" },
+        { id: "p3", name: "LegacyERP" },
+      ],
+      {
+        p1: { eligible: true, blockers: [], warnings: [], estimatedTokens: 3000 },
+        p2: { eligible: true, blockers: [], warnings: [], estimatedTokens: 3000 },
+        p3: { eligible: false, blockers: ["PAG_MISSING"], warnings: [], estimatedTokens: 0 },
+      },
+      {
+        p1: { projectId: "p1", migrationId: "mig-1", jobId: "job-1" },
+        p2: new Error("queue down"),
+      },
+    );
+    const out = await runWithRequestUser("u1", () =>
+      svc.startBulk({ dryRun: false, confirm: true, mode: "in-place", limit: 50 }),
+    );
+    assert.equal(out.started.length, 1);
+    assert.equal(out.started[0]?.migrationId, "mig-1");
+    assert.equal(out.failed.length, 1);
+    assert.equal(out.failed[0]?.projectId, "p2");
+    assert.equal(out.skipped.length, 1);
+    assert.equal(out.skipped[0]?.projectId, "p3");
   });
 });

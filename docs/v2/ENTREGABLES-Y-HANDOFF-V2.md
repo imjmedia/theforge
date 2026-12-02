@@ -55,7 +55,8 @@ Para evitar que los agentes de código carguen megabytes de Markdown al contexto
 |-----------------|-----------|
 | `get_entity_contract` | Devuelve el contrato exacto de una entidad específica (campos, tipos, relaciones, restricciones). |
 | `get_endpoint_contract` | Devuelve el contrato de un endpoint específico (método, ruta, auth/RBAC, request, response, errores). |
-| `get_task_context` | Devuelve únicamente las entidades, endpoints, pantallas e invariantes relevantes para una tarea (`taskId`), reduciendo tokens de entrada en implementación. |
+| `get_task_context` | Devuelve únicamente las entidades, endpoints, pantallas e invariantes relevantes para una tarea (`taskId`), más `verificationCommands` ejecutables derivados del stack y los contratos. |
+| `propose_spec_delta` | Feedback bidireccional v2 (Agent-to-Spec): propone un delta estructurado o reporta una inconsistencia contra `SystemSpecGraph` en la cola HITL (`DocumentationGap`) para aprobación humana en Workshop antes de mutar el spec. |
 | `get_spec_engine_migration_preview` | Solo lectura: vista previa de la migración V1 → V2 de un proyecto (`projectId`; llama a `GET /projects/:id/spec-engine/migration-preview`). No invoca LLM; aplicar y revertir la migración no se exponen por MCP. |
 
 ---

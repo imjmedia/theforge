@@ -1,3 +1,8 @@
+/**
+ * @deprecated Fase 5 (Oleada 5B): grafo LangGraph v1 congelado (solo bugfixes).
+ * Único consumidor runtime permitido: `ai-analysis.service.ts` para proyectos `V1` / `LEGACY`.
+ * Para todo proyecto nuevo o migrado, usar `mdd-graph-v2.ts` (`createMddGraphV2`).
+ */
 import { StateGraph, START, END } from "@langchain/langgraph";
 import type { BaseCheckpointSaver } from "@langchain/langgraph/web";
 import type { LivePrecisionCalculator } from "../estimation/estimation.types.js";

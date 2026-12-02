@@ -1,3 +1,8 @@
+import {
+  buildDocumentationGapPayloadFromSpecDelta,
+  deriveTaskVerificationCommands,
+  specDeltaProposalSchema,
+} from "@theforge/shared-types";
 import { z } from "zod";
 import { pickPrimaryStageFromApi, resolveTasksSsotFromProjectApi } from "../mcp-ssot.util.js";
 import type { McpApiClient, McpHandler, McpTool } from "../mcp-tool.types.js";
@@ -54,7 +59,7 @@ export const SYSTEM_SPEC_TOOLS: McpTool[] = [
   {
     name: "get_task_context",
     description:
-      "JIT: devuelve SOLO una tarea (taskId o primera pendiente) + el subconjunto mínimo de entidades, endpoints e invariantes que toca.",
+      "JIT: devuelve SOLO una tarea (taskId o primera pendiente) + el subconjunto mínimo de entidades, endpoints e invariantes que toca + verificationCommands ejecutables.",
     inputSchema: {
       type: "object",
       properties: {
@@ -63,6 +68,47 @@ export const SYSTEM_SPEC_TOOLS: McpTool[] = [
         stageId: { type: "string" },
       },
       required: ["projectId"],
+    },
+  },
+  {
+    name: "propose_spec_delta",
+    description:
+      "Feedback bidireccional v2 (Agent-to-Spec): propone un delta estructurado o reporta una inconsistencia/bloqueo contra el SystemSpecGraph de la etapa. Queda en cola HITL (DocumentationGap) para aprobación humana en Workshop antes de mutar el spec.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: { type: "string" },
+        stageId: { type: "string", description: "Etapa objetivo (default: activa)" },
+        targetSection: {
+          type: "string",
+          enum: ["entities", "endpoints", "invariants", "services", "screens", "security", "infra", "adrs"],
+        },
+        operation: {
+          type: "string",
+          enum: ["add", "update", "remove", "flag_inconsistency"],
+        },
+        targetName: {
+          type: "string",
+          description: "Nombre de la entidad, ruta del endpoint o ID del invariante/ADR afectado",
+        },
+        reason: {
+          type: "string",
+          description: "Bloqueo técnico o inconsistencia descubierta durante la implementación (mín. 20 chars)",
+        },
+        proposedPatch: {
+          type: "object",
+          description: "Parche estructurado sugerido para aplicar sobre SystemSpecGraph",
+        },
+        evidence: {
+          type: "object",
+          properties: {
+            codePaths: { type: "array", items: { type: "string" } },
+            taskId: { type: "string" },
+            errorSnippet: { type: "string" },
+          },
+        },
+      },
+      required: ["projectId", "targetSection", "operation", "targetName", "reason"],
     },
   },
 ];
@@ -210,12 +256,73 @@ export function createSystemSpecHandlers(api: McpApiClient): Record<string, McpH
         (e) => names.includes(lc(e.targetEntity)) || (str(e.path) && haystack.includes(str(e.path).toLowerCase())),
       );
       const invariants = arr(r.graph.invariants).filter((i) => entities.some((e) => mentions(i, entityName(e))));
+      const stack = isRec(r.graph.stack) ? r.graph.stack : {};
+      const verificationCommands = deriveTaskVerificationCommands(task, {
+        orm: str(stack.orm) || undefined,
+        packageManager: str(stack.packageManager) || undefined,
+        language: str(stack.language) || undefined,
+        framework: str(stack.framework) || undefined,
+        endpoints: endpoints.map((e) => ({
+          method: str(e.method) || undefined,
+          path: str(e.path) || undefined,
+          auth: (e.auth ?? e.authRequired) as boolean | string | null | undefined,
+          targetEntity: str(e.targetEntity) || undefined,
+        })),
+      });
       return JSON.stringify({
         projectId: r.projectId,
         stageId: r.stage?.id ?? null,
         source: r.source,
         task,
+        verificationCommands,
         contracts: { entities, endpoints: endpoints.map(endpointOut), invariants },
+      });
+    },
+
+    async propose_spec_delta(args) {
+      const parsed = specDeltaProposalSchema.safeParse(args);
+      if (!parsed.success) {
+        return err("Propuesta de delta inválida para SystemSpecGraph", { issues: parsed.error.issues });
+      }
+      const proposal = parsed.data;
+      const r = await load(api, { projectId: proposal.projectId, stageId: proposal.stageId });
+      if ("fail" in r) return r.fail as string;
+      const stageId = str(r.stage?.id);
+      if (!stageId) return err("No se encontró etapa activa para registrar el delta", { projectId: r.projectId });
+
+      // Validación referencial ligera cuando se pide update/remove sobre entidades
+      if (
+        proposal.targetSection === "entities" &&
+        (proposal.operation === "update" || proposal.operation === "remove")
+      ) {
+        const entities = arr(r.graph.entities);
+        const exists = entities.some((e) => entityName(e).toLowerCase() === proposal.targetName.toLowerCase());
+        if (!exists) {
+          return err(`Entidad '${proposal.targetName}' no existe en ${r.source}`, {
+            availableEntities: entities.map(entityName),
+            source: r.source,
+          });
+        }
+      }
+
+      const payload = buildDocumentationGapPayloadFromSpecDelta(proposal);
+      const created = (await api.post(
+        `/projects/${encodeURIComponent(r.projectId)}/stages/${encodeURIComponent(stageId)}/documentation-gaps`,
+        payload,
+      )) as Rec;
+
+      return JSON.stringify({
+        ok: true,
+        projectId: r.projectId,
+        stageId,
+        source: r.source,
+        targetSection: proposal.targetSection,
+        operation: proposal.operation,
+        targetName: proposal.targetName,
+        reference: payload.evidence.reference,
+        pendingApproval: created?.pendingApproval ?? true,
+        gapId: created?.id ?? created?.gapId ?? null,
+        response: created,
       });
     },
   };

@@ -5,11 +5,14 @@
  * Los tipos y esquemas vienen de `@theforge/shared-types` (`spec-engine-migration`).
  */
 import {
+  bulkSpecEngineMigrationResultSchema,
   specEngineMigrationPreviewSchema,
   specEngineMigrationStatusSchema,
+  type BulkSpecEngineMigrationResult,
   type SpecEngineMigrationMode,
   type SpecEngineMigrationPreview,
   type SpecEngineMigrationStatus,
+  type StartBulkSpecEngineMigrationBody,
 } from "@theforge/shared-types";
 import { API_BASE, apiFetch } from "./apiClient";
 import { isMigrationTerminalStatus } from "./specEngineMigration";
@@ -172,6 +175,26 @@ export async function cancelMigration(projectId: string, migrationId: string): P
     { method: "POST" },
     "No se pudo cancelar la migración",
   );
+}
+
+/**
+ * Vista previa (`dryRun: true`) o ejecución (`dryRun: false, confirm: true`) de migración
+ * automática V1 → V2 para uno, varios o todos los proyectos elegibles.
+ */
+export async function runBulkMigration(
+  params: Partial<StartBulkSpecEngineMigrationBody>,
+  signal?: AbortSignal,
+): Promise<BulkSpecEngineMigrationResult> {
+  const body = await request(
+    "/projects/spec-engine/migrate-bulk",
+    postJson(params, signal),
+    "No se pudo ejecutar la migración en bloque V1 → V2",
+  );
+  const parsed = bulkSpecEngineMigrationResultSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new SpecEngineApiError("Respuesta inesperada de la migración en bloque", 502);
+  }
+  return parsed.data;
 }
 
 /** Encola el rollback a V1 (202). 409 si hubo ediciones posteriores salvo `force`. */

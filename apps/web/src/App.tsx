@@ -29,6 +29,7 @@ import { CreateProjectWizardDialog } from "./components/CreateProjectWizardDialo
 import { ProjectMergeDialog } from "./components/ProjectMergeDialog";
 import { ProjectSettingsDialog } from "./components/ProjectSettingsDialog";
 import { MigrateEngineDialog, type MigrationFinishedContext } from "./components/MigrateEngineDialog";
+import { BulkMigrateEngineDialog } from "./components/BulkMigrateEngineDialog";
 import { CreateProjectGroupDialog } from "./components/CreateProjectGroupDialog";
 import { CloneProjectDialog } from "./components/CloneProjectDialog";
 import { ProjectFolderTile } from "./components/ProjectFolderTile";
@@ -180,6 +181,7 @@ export default function App() {
   /** Proyecto para el que se abre el diálogo «Migrar a V2» (desde Configuración o el banner del taller). */
   const [migrateTarget, setMigrateTarget] = useState<{ id: string; name: string } | null>(null);
   const [migrateOpen, setMigrateOpen] = useState(false);
+  const [bulkMigrateOpen, setBulkMigrateOpen] = useState(false);
   const storeProjectForEngine = useWorkshopStore((s) => s.project);
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [createGroupDialogOpen, setCreateGroupDialogOpen] = useState(false);
@@ -1056,6 +1058,12 @@ export default function App() {
         />
       ) : null}
 
+      <BulkMigrateEngineDialog
+        open={bulkMigrateOpen}
+        onOpenChange={setBulkMigrateOpen}
+        onCompleted={() => void refreshDashboard()}
+      />
+
       <ProjectPortabilityDialog
         open={portabilityOpen}
         onOpenChange={setPortabilityOpen}
@@ -1437,6 +1445,12 @@ export default function App() {
           onCreateProject={() => setShowCreateWizard(true)}
           onRefresh={() => void refreshDashboard()}
           onOpenTutorial={() => setShowTutorial(true)}
+          v1ProjectCount={
+            projects.filter(
+              (p) => (p.specEngineVersion ?? "V1") === "V1" && p.projectType !== "LEGACY",
+            ).length
+          }
+          onBulkMigrateV2={() => setBulkMigrateOpen(true)}
           onImportProject={() => {
             setPortabilityMode("import");
             setPortabilityOpen(true);

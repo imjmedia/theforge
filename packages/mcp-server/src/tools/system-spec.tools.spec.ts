@@ -41,11 +41,53 @@ describe("system-spec JIT tools", () => {
     const r = JSON.parse(await h.get_endpoint_contract({ projectId: "p", path: "/users", method: "get" }));
     assert.equal(r.endpoints[0].roles[0], "ADMIN");
   });
-  test("get_task_context primera pendiente", async () => {
+  test("get_task_context primera pendiente incluye verificationCommands", async () => {
     const r = JSON.parse(await h.get_task_context({ projectId: "p" }));
     assert.equal(r.task.id, "T2");
     assert.equal(r.contracts.entities.length, 1);
     assert.equal(r.contracts.endpoints.length, 1);
+    assert.ok(Array.isArray(r.verificationCommands));
+    assert.ok(r.verificationCommands.length >= 2);
+    assert.ok(r.verificationCommands.some((c: { kind: string }) => c.kind === "endpoint"));
+  });
+  test("propose_spec_delta registra delta estructurado en cola HITL documentation-gaps", async () => {
+    const posts: Array<{ path: string; body: unknown }> = [];
+    const h2 = createSystemSpecHandlers({
+      ...(api as object),
+      post: async (path: string, body: unknown) => {
+        posts.push({ path, body });
+        return { id: "gap-1", pendingApproval: true };
+      },
+    } as never);
+    const r = JSON.parse(
+      await h2.propose_spec_delta({
+        projectId: "p",
+        targetSection: "entities",
+        operation: "update",
+        targetName: "User",
+        reason: "User necesita campo phoneVerifiedAt para cumplir flujo OTP en producción.",
+        proposedPatch: { addField: { name: "phoneVerifiedAt", type: "datetime" } },
+        evidence: { taskId: "T2", codePaths: ["apps/api/src/users/users.service.ts"] },
+      }),
+    );
+    assert.equal(r.ok, true);
+    assert.equal(r.gapId, "gap-1");
+    assert.equal(r.pendingApproval, true);
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].path, "/projects/p/stages/s1/documentation-gaps");
+  });
+  test("propose_spec_delta rechaza update sobre entidad inexistente", async () => {
+    const r = JSON.parse(
+      await h.propose_spec_delta({
+        projectId: "p",
+        targetSection: "entities",
+        operation: "update",
+        targetName: "NonExistent",
+        reason: "Intento de actualizar entidad que no existe en SystemSpecGraph.",
+      }),
+    );
+    assert.match(r.error, /no existe/);
+    assert.deepEqual(r.availableEntities, ["User", "Order"]);
   });
   test("get_spec_engine_migration_preview llama a la API y devuelve el JSON", async () => {
     const calls: string[] = [];

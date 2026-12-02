@@ -26,6 +26,9 @@
  * @license Apache-2.0
  */
 
+import { decodeMermaidHtmlEntities, stripMermaidFenceWrappers } from "./mermaid-ui-core.js";
+export { decodeMermaidHtmlEntities, stripMermaidFenceWrappers };
+
 // ─── Types ──────────────────────────────────────────────────────────────
 
 export type MermaidDiagramType =
@@ -537,16 +540,7 @@ export function generateMermaid(input: MermaidInput): string {
 // ─── Validate & Fix ─────────────────────────────────────────────────────
 
 /** Decode HTML entities sometimes persisted in stored markdown (breaks quoted subgraph titles). */
-export function decodeMermaidHtmlEntities(text: string): string {
-  return (text ?? "")
-    .replace(/&quot;/g, '"')
-    .replace(/&#34;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">");
-}
+// `decodeMermaidHtmlEntities` ahora vive en `./mermaid-ui-core.js` (re-exportado arriba).
 
 /**
  * Apply a regex replacement only on segments outside double-quoted strings.
@@ -760,23 +754,7 @@ export function ensureErDiagramHeader(content: string): string {
  * Quita envoltorios ``` / ```mermaid (incl. anidados) del cuerpo antes de normalizar o renderizar.
  * Corrige bloques donde el LLM dejó el fence dentro del cuerpo del diagrama.
  */
-export function stripMermaidFenceWrappers(raw: string): string {
-  let t = (raw ?? "").trim();
-  for (let i = 0; i < 5; i++) {
-    const next = t
-      .replace(/^```(?:mermaid)?[ \t]*\r?\n?/i, "")
-      .replace(/\r?\n?```[ \t]*$/i, "")
-      .trim();
-    if (next === t) break;
-    t = next;
-  }
-  return t
-    .split("\n")
-    .filter((line) => !/^```(?:mermaid)?[ \t]*$/i.test(line.trim()))
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
+// `stripMermaidFenceWrappers` ahora vive en `./mermaid-ui-core.js` (re-exportado arriba).
 
 /**
  * Repara cabeceras duplicadas o pegadas (`erDiagramerDiagram`, dos `erDiagram` consecutivos).

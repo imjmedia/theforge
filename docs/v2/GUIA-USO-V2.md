@@ -128,3 +128,14 @@ Fuente: `getVisibleWorkshopTabs` en `apps/web/src/utils/complexityTabs.ts` y ró
 En V2 los paneles **Contratos** (`openapi.yaml` + `schema.prisma`/`schema.sql`), **Infra (compilada)** (`.env.example` + `docker-compose.yml`) y **AGENTS.md** son de **solo lectura**: muestran el documento compilado (`GET /projects/:id/spec-engine/compiled`) con copiar/descargar y el aviso «Documento compilado, solo lectura». SPEC.md y MDD (compilado) usan sus paneles habituales con rótulos V2 (no figuran en `V2_COMPILED_READONLY_PANELS`, que cubre únicamente los tres paneles anteriores).
 
 LEGACY y V1 conservan el comportamiento previo.
+
+---
+
+## 7. Migración automática V1 → V2 desde la UI (uno a uno o en bloque)
+
+Desde el **Panel de proyectos** (`DashboardPanelHeader`), cuando existan proyectos `V1` migrables aparece el botón **«Migrar a V2 (N)»**, que abre el modal `BulkMigrateEngineDialog`:
+
+1. Al abrirse ejecuta automáticamente una vista previa (`POST /projects/spec-engine/migrate-bulk` con `dryRun: true`) sin invocar LLM.
+2. Muestra la lista de **proyectos elegibles** con checkboxes (puedes elegir **1 proyecto**, varios o **todos**) y el costo estimado en tokens, más un acordeón con los **proyectos omitidos** y su motivo (`LEGACY`, `PAG_MISSING`, migración activa, etc.).
+3. Permite elegir el modo (**`in-place`** con rollback automático o **`clone`** sin tocar el original).
+4. Al confirmar, encola cada proyecto seleccionado de forma aislada y muestra una **barra de progreso y estado en vivo por proyecto**, refrescando el panel automáticamente al concluir.

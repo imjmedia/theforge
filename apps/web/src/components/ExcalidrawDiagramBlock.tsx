@@ -33,7 +33,7 @@ import type {
   ExcalidrawImperativeAPI,
   NormalizedZoomValue,
 } from "@excalidraw/excalidraw/types";
-import { stripMermaidFenceWrappers } from "@theforge/shared-types/mermaid";
+import { stripMermaidFenceWrappers } from "@theforge/shared-types/mermaid-ui-core";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import {
