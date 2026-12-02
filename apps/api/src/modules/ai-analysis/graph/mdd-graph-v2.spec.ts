@@ -382,3 +382,29 @@ describe("createMddV2NodeLlms — tope de tokens por nodo", () => {
     assert.ok(llms.clarifierLlm && llms.architectLlm && llms.auditorLlm);
   });
 });
+
+describe("createMddGraphV2 — patrones SSOT y red de seguridad Outbox", () => {
+  it("inyecta entidad OutboxEvent (outbox_events) y ADR-OUTBOX cuando outbox-pattern está activo y el arquitecto lo omitió", async () => {
+    const { llm } = fakeLlm((sys) => route(sys, validSpec));
+    const out = await createMddGraphV2({ llm }).invoke({
+      dbgaContent: "brief",
+      governancePatternsBlock: "- **Outbox Pattern**",
+      activePatternIds: ["outbox-pattern", "circuit-breaker"],
+    });
+    assert.ok(out.systemSpecGraph);
+    assert.ok(
+      out.systemSpecGraph.entities.some((e) => e.tableName === "outbox_events"),
+      "debe incluir outbox_events en entities",
+    );
+    assert.ok(
+      out.systemSpecGraph.adrs.some((a) => a.id === "ADR-OUTBOX"),
+      "debe incluir ADR-OUTBOX en adrs",
+    );
+    assert.match(out.mddDraft ?? "", /model OutboxEvent/);
+    assert.match(out.mddDraft ?? "", /@@map\("outbox_events"\)/);
+    assert.ok(
+      (out.auditorGaps ?? []).some((g) => g.refs.includes("circuit-breaker")),
+      "el auditor debe reportar circuit-breaker sin ADR",
+    );
+  });
+});

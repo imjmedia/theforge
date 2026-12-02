@@ -123,9 +123,11 @@ import {
   type UiComponentResolver,
 } from "../ui-mcp/ui-component-resolver.js";
 import {
+  buildGovernanceBodySelectedOnly,
   buildMddWithGovernanceSkeleton,
   ensureMddGovernanceSection,
   extractGovernanceSection,
+  formatActivePatternsPromptBlock,
   mddHasSubstantialBody,
   resolveMddGovernancePreservation,
   updateMddGovernancePatterns,
@@ -1347,6 +1349,7 @@ export class AiAnalysisService {
     projectId: string,
     stageId: string | null | undefined,
     signal: AbortSignal | undefined,
+    clientMddContent?: string,
   ): AsyncGenerator<StreamProgressEvent, void, undefined> {
     try {
       const p = await this.prisma.project.findUnique({
@@ -1360,8 +1363,18 @@ export class AiAnalysisService {
       const route = await this.agentSupervisor.resolveRouteFromProject(p, stageId);
       const targetStageId = route.stageId?.trim();
       const stage = targetStageId
-        ? await this.prisma.stage.findUnique({ where: { id: targetStageId }, select: { brdContent: true } })
+        ? await this.prisma.stage.findUnique({
+            where: { id: targetStageId },
+            select: { brdContent: true, mddContent: true },
+          })
         : null;
+      const { lockedPatternIds } = resolveMddGovernancePreservation(clientMddContent, stage?.mddContent);
+      const { correctedIds } = resolveGovernancePatternIncompatibilities(lockedPatternIds);
+      const activePatternIds = [...correctedIds];
+      const governancePatternsBlock =
+        activePatternIds.length > 0
+          ? formatActivePatternsPromptBlock(buildGovernanceBodySelectedOnly(correctedIds))
+          : undefined;
       const userId = await this.resolveUserId(projectId);
       const runtime = await resolveMddRuntimeWithPreflight(this.aiFactory, userId);
       // Cada nodo v2 con su modelo opcional (clarifier/architect/auditor), tope de tokens y temperatura estructural.
@@ -1388,6 +1401,8 @@ export class AiAnalysisService {
         {
           dbgaContent: dbgaContent.trim() || "(Sin Benchmark.)",
           brdContent: stage?.brdContent?.trim() || undefined,
+          governancePatternsBlock,
+          activePatternIds: activePatternIds.length > 0 ? activePatternIds : undefined,
           projectName: p.name?.trim() || undefined,
           autonomous: true,
         },
@@ -1450,7 +1465,7 @@ export class AiAnalysisService {
         select: { specEngineVersion: true },
       });
       if (engine?.specEngineVersion === "V2") {
-        yield* this.runMddPipelineStreamV2(dbgaContent, projectId.trim(), stageId, signal);
+        yield* this.runMddPipelineStreamV2(dbgaContent, projectId.trim(), stageId, signal, clientMddContent);
         return;
       }
     }
@@ -1720,7 +1735,7 @@ export class AiAnalysisService {
       .findUnique({ where: { id: projectId }, select: { specEngineVersion: true } })
       .catch(() => null);
     if (engine?.specEngineVersion === "V2") {
-      for await (const ev of this.runMddPipelineStreamV2(dbgaContent, projectId, stageIdFromClient, signal)) {
+      for await (const ev of this.runMddPipelineStreamV2(dbgaContent, projectId, stageIdFromClient, signal, initialMddDraft)) {
         // `persistedOnServer` lo fija solo `runGuardedMddStream` cuando el persist fue ok/unchanged.
         yield ev as StreamMddManagerEvent;
       }

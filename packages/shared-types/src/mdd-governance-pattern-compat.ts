@@ -16,6 +16,17 @@ export type GovernancePatternCorrection = {
   reason: string;
 };
 
+/** Conflicto interactivo entre dos patrones marcados [X] para que el usuario decida por uno. */
+export type GovernancePatternConflict = {
+  id: string;
+  aId: string;
+  aLabel: string;
+  bId: string;
+  bLabel: string;
+  recommendedKeepId: string;
+  reason: string;
+};
+
 export type ResolveGovernancePatternIncompatibilitiesResult = {
   correctedIds: Set<string>;
   corrections: GovernancePatternCorrection[];
@@ -80,6 +91,30 @@ export const GOVERNANCE_PATTERN_INCOMPATIBILITY_RULES: readonly GovernancePatter
     keepId: "repository",
     reason: "Repository abstrae colecciones de dominio; Active Record mezcla fila SQL y lógica en la misma clase.",
   },
+  {
+    a: "arquitectura-hexagonal-ports-adapters",
+    b: "clean-architecture-onion-architecture",
+    keepId: "arquitectura-hexagonal-ports-adapters",
+    reason: "Hexagonal (Ports & Adapters) y Clean/Onion imponen estructuras de capas distintas; elige uno como guía principal para evitar ambigüedad en módulos y carpetas.",
+  },
+  {
+    a: "arquitectura-hexagonal-ports-adapters",
+    b: "active-record",
+    keepId: "arquitectura-hexagonal-ports-adapters",
+    reason: "Active Record acopla dominio y persistencia; Arquitectura Hexagonal aísla el dominio mediante puertos y adaptadores.",
+  },
+  {
+    a: "monolito-modular",
+    b: "saga-transacciones-distribuidas",
+    keepId: "monolito-modular",
+    reason: "Saga orquesta transacciones distribuidas entre microservicios; en un monolito modular bastan transacciones ACID locales (o Outbox para eventos asíncronos).",
+  },
+  {
+    a: "monolito-modular",
+    b: "soa-service-oriented-architecture",
+    keepId: "monolito-modular",
+    reason: "SOA con ESB y un monolito modular de despliegue único responden a topologías contradictorias; conserva uno.",
+  },
 ] as const;
 
 const labelById = (): Map<string, string> => {
@@ -121,6 +156,51 @@ export function resolveGovernancePatternIncompatibilities(
   }
 
   return { correctedIds, corrections };
+}
+
+/**
+ * Detecta todos los pares de patrones [X] que se contradicen entre sí para mostrarlos
+ * al usuario antes de generar el MDD y permitirle decidir cuál conservar.
+ */
+export function detectGovernancePatternConflicts(
+  selectedIds: ReadonlySet<string>,
+): GovernancePatternConflict[] {
+  const labels = labelById();
+  const conflicts: GovernancePatternConflict[] = [];
+  for (const rule of GOVERNANCE_PATTERN_INCOMPATIBILITY_RULES) {
+    if (!selectedIds.has(rule.a) || !selectedIds.has(rule.b)) continue;
+    conflicts.push({
+      id: `${rule.a}__vs__${rule.b}`,
+      aId: rule.a,
+      aLabel: labelFor(rule.a, labels),
+      bId: rule.b,
+      bLabel: labelFor(rule.b, labels),
+      recommendedKeepId: rule.keepId,
+      reason: rule.reason,
+    });
+  }
+  return conflicts;
+}
+
+/**
+ * Aplica las decisiones del usuario (`choices[conflict.id] = aId | bId`) sobre `selectedIds`
+ * y elimina los patrones descartados. Cualquier conflicto restante sin elección explícita
+ * aplica su `recommendedKeepId`.
+ */
+export function applyGovernancePatternChoices(
+  selectedIds: ReadonlySet<string>,
+  choices: Readonly<Record<string, string>>,
+): Set<string> {
+  const next = new Set(selectedIds);
+  for (const rule of GOVERNANCE_PATTERN_INCOMPATIBILITY_RULES) {
+    if (!next.has(rule.a) || !next.has(rule.b)) continue;
+    const conflictId = `${rule.a}__vs__${rule.b}`;
+    const chosen = choices[conflictId];
+    const keepId = chosen === rule.a || chosen === rule.b ? chosen : rule.keepId;
+    const removeId = keepId === rule.a ? rule.b : rule.a;
+    next.delete(removeId);
+  }
+  return next;
 }
 
 export function formatGovernancePatternCorrectionsList(

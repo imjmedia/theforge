@@ -4,6 +4,18 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+## [v2.2.2] — 2026-12-02
+
+### Added — Validación interactiva de patrones SSOT contradictorios e inyección SSOT en MDD v2
+
+- **Resolución interactiva de conflictos SSOT (`packages/shared-types/src/mdd-governance-pattern-compat.ts`, `MddGovernancePatternCompatDialog.tsx`, `WorkshopView.tsx`):** ampliadas las reglas de contradicción (`Arquitectura Hexagonal` ↔ `Clean/Onion`, `Arquitectura Hexagonal` ↔ `Active Record`, `Monolito Modular` ↔ `Saga`, `Monolito Modular` ↔ `SOA`) y añadidas `detectGovernancePatternConflicts` y `applyGovernancePatternChoices`. Antes de generar el MDD o guardar patrones, el diálogo señala cada par contradictorio con selector de radio (marcando la opción recomendada) para que el usuario elija cuál conservar.
+- **Patrones SSOT `[X]` y red de seguridad Outbox en MDD v2 (`ai-analysis.service.ts`, `mdd-graph-v2.ts`, `architect-structured-v2.md`, `domain-auditor-v2.md`):** `runMddPipelineStreamV2` inyecta los patrones activos en `clarifier`, `architect_structured` y `domain_auditor`; `ensureOutboxInSpecIfActive` garantiza la entidad `OutboxEvent` (`outbox_events`) y `ADR-OUTBOX` (transacción ACID + relay hacia BullMQ/broker) cuando `Outbox Pattern` está activo; prompts y `collectImplementationReadinessGaps` exigen bajada en ADRs/invariantes para patrones GoF/resiliencia (`Circuit Breaker`, `Chain of Responsibility`, `Observer / Pub-Sub`, `Facade`), módulos sensibles (`mcp-module`, `channel-config-module`) y consistencia de puertos §7 (`api`/`web` vs `PORT`/CORS/Dokploy).
+
+### Fixed — Tipos `Decimal` en Prisma y trazabilidad BRD sin truncamientos
+
+- **Compilador Prisma (`packages/shared-types/src/system-spec/compilers/compile-prisma-schema.ts`):** `mapFieldTypeToPrisma` ahora parsea tipos SQL parametrizados (`DECIMAL(12,6)`, `NUMERIC(10,2)`, `MONEY`, `SMALLINT`, `TIMESTAMP WITH TIME ZONE`, etc.) emitiendo `Decimal` con `@db.Decimal(p, s)` en PostgreSQL/MySQL en lugar de degradarlos a `String`. `collectImplementationReadinessGaps` además detecta campos monetarios/de costo declarados como `String` y placeholders numéricos sin concretar (p. ej. `"X tokens IA/mes"`).
+- **Trazabilidad BRD→MDD sin cortes a mitad de palabra (`brd-mdd-pre-patch.util.ts`, `consistency.util.ts`):** `patchMddFromBrdTraceability` agrupa bajo `### Trazabilidad BRD` y usa `truncateAtWordBoundary` en lugar de generar encabezados `### BRD — <60 chars>` truncados a mitad de palabra.
+
 ## [v2.2.1] — 2026-12-02
 
 ### Added — Selector de nivel de razonamiento (`reasoningEffort`) y timeouts ampliados

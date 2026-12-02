@@ -560,4 +560,28 @@ describe("SystemSpecGraph Phase 2 deterministic compilers", () => {
     assert.equal(bundle.openApiSpec.openapi, "3.1.0");
     assert.ok(bundle.agentsMd.trimEnd().split("\n").length <= 60);
   });
+
+  it("mapea tipos SQL parametrizados (DECIMAL(12,6), NUMERIC(10,2), TIMESTAMPTZ, SMALLINT) a tipos Prisma correctos", () => {
+    const spec = buildFullSpec({
+      entities: [
+        {
+          name: "AiInvocation",
+          tableName: "ai_invocations",
+          primaryKey: "id",
+          fields: [
+            { name: "id", type: "UUID", required: true, constraints: [] },
+            { name: "estimated_cost_usd", type: "DECIMAL(12,6)", required: true, constraints: [{ type: "default", value: "0" }] },
+            { name: "tax_rate", type: "NUMERIC(5,2)", required: false, constraints: [] },
+            { name: "retry_count", type: "SMALLINT", required: true, constraints: [{ type: "default", value: "0" }] },
+            { name: "created_at", type: "TIMESTAMP WITH TIME ZONE", required: true, constraints: [{ type: "default", value: "now()" }] },
+          ],
+        },
+      ],
+    });
+    const prisma = compileSystemSpecToPrismaSchema(spec);
+    assert.match(prisma, /estimated_cost_usd Decimal @default\(0\) @db\.Decimal\(12, 6\)/);
+    assert.match(prisma, /tax_rate Decimal\? @db\.Decimal\(5, 2\)/);
+    assert.match(prisma, /retry_count Int @default\(0\)/);
+    assert.match(prisma, /created_at DateTime @default\(now\(\)\)/);
+  });
 });

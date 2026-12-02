@@ -13,13 +13,46 @@ const APPEND_ONLY_RE = /append[-\s]?only|solo\s+(?:permisos\s+)?insert|insert\s+
 const DB_ROLE_VAR_RE = /role|rol\b|(db|database|pg|postgres|sql)_?(app_)?user/i;
 const EVENT_MENTION_RE = /event[-\s]?driven|\boutbox\b|eventos?\s+(de\s+dominio|as[ií]ncronos?)|bus\s+de\s+eventos/i;
 const EVENT_DECLARED_RE = /(^|[-_\s])(evento|event)s?([-_\s]|$)/i;
+const OUTBOX_ENTITY_RE = /outbox/i;
+const MONETARY_FIELD_RE = /(?:^|_)(?:cost|price|amount|total|fee|usd|mxn|eur|balance|salary|budget)(?:_|$)/i;
+const MONETARY_FIELD_EXCLUDE_RE = /(?:_cents|_currency|_code|_id|_status|_type|_unit|_label|_name)$/i;
+const STRING_TYPE_RE = /^(?:string|varchar(?:\(\d+\))?|text|char(?:\(\d+\))?)$/i;
+const PLACEHOLDER_QUANTITY_RE = /\bX\s+(?:tokens?|usuarios?|users?|peticiones?|requests?|mensajes?|GB|MB)\b/i;
+
+const DETAIL_REQUIRED_PATTERNS: ReadonlyArray<{ id: string; label: string; re: RegExp }> = [
+  { id: "circuit-breaker", label: "Circuit Breaker", re: /circuit\s*breaker|cortacircuito|half[-\s]?open/i },
+  { id: "chain-of-responsibility", label: "Chain of Responsibility", re: /chain\s+of\s+responsibility|cadena\s+de\s+responsabilidad|pipeline\s+de\s+manejadores/i },
+  { id: "observer-pub-sub", label: "Observer / Pub-Sub", re: /observer|pub[-\s/]?sub|suscriptor|publicador/i },
+  { id: "facade-fachada", label: "Facade", re: /\bfacade\b|\bfachada\b/i },
+  { id: "outbox-pattern", label: "Outbox Pattern", re: /\boutbox\b|outbox_events/i },
+  { id: "saga-transacciones-distribuidas", label: "Saga", re: /\bsaga\b|compensaci[oó]n/i },
+  { id: "cqrs-command-query-responsibility-segregation", label: "CQRS", re: /\bcqrs\b/i },
+  { id: "event-sourcing", label: "Event Sourcing", re: /event\s+sourcing/i },
+];
+
+export interface ImplementationReadinessOptions {
+  /** IDs de patrones SSOT marcados con [X] en el wizard del MDD. */
+  activePatternIds?: ReadonlySet<string> | readonly string[];
+}
+
+function normalizePatternIdSet(
+  ids?: ReadonlySet<string> | readonly string[],
+): ReadonlySet<string> {
+  if (!ids) return new Set();
+  return ids instanceof Set ? ids : new Set(ids);
+}
 
 /**
  * Huecos que dejan al agente implementador sin dato (versiones sin fijar, rol de BD sin nombre,
- * patrón orientado a eventos sin eventos). Es determinista: no consume LLM ni altera el puntaje.
+ * patrón orientado a eventos sin eventos, patrones SSOT sin ADR/invariante, campos monetarios como String,
+ * puertos inconsistentes). Es determinista: no consume LLM ni altera el puntaje.
  */
-export function collectImplementationReadinessGaps(spec: SystemSpecGraph): ImplementationReadinessGap[] {
+export function collectImplementationReadinessGaps(
+  spec: SystemSpecGraph,
+  opts?: ImplementationReadinessOptions,
+): ImplementationReadinessGap[] {
   const gaps: ImplementationReadinessGap[] = [];
+  const activePatterns = normalizePatternIdSet(opts?.activePatternIds);
 
   // 1. Versiones sin fijar (runtime, frameworks, base de datos y dependencias).
   const stackFields: Array<[string, string | undefined]> = [
@@ -76,6 +109,97 @@ export function collectImplementationReadinessGaps(spec: SystemSpecGraph): Imple
         "El diseño menciona una arquitectura orientada a eventos pero no define ningún evento (nombre, productor, consumidores, carga). Los puertos quedarán vacíos; declara cada evento como ADR con id `evento-<nombre>`.",
       refs: [],
     });
+  }
+
+  // 4. Outbox Pattern activo o mencionado sin entidad outbox_events en el modelo de datos.
+  const outboxActive = activePatterns.has("outbox-pattern") || /\boutbox\b/i.test(prose);
+  const hasOutboxEntity = spec.entities.some(
+    (e) => OUTBOX_ENTITY_RE.test(e.name) || OUTBOX_ENTITY_RE.test(e.tableName ?? ""),
+  );
+  if (outboxActive && !hasOutboxEntity) {
+    gaps.push({
+      severity: "high",
+      area: "invariant",
+      description:
+        "El patrón Outbox está activo o mencionado, pero falta la entidad `OutboxEvent` (`outbox_events`) en el modelo de datos y el flujo atómico de publicación hacia la cola/broker.",
+      refs: ["outbox_events"],
+    });
+  }
+
+  // 5. Patrones SSOT [X] de resiliencia/GoF sin bajada mínima en ADRs o invariantes.
+  if (activePatterns.size > 0) {
+    const adrAndInvText = [
+      ...spec.adrs.map((a) => `${a.id} ${a.title} ${a.decision} ${a.rationale}`),
+      ...spec.invariants.map((i) => `${i.id} ${i.title} ${i.rule}`),
+    ].join("\n");
+    const undocumented = DETAIL_REQUIRED_PATTERNS.filter(
+      (p) => activePatterns.has(p.id) && !p.re.test(adrAndInvText),
+    );
+    if (undocumented.length > 0) {
+      gaps.push({
+        severity: "medium",
+        area: "business",
+        description: `Los siguientes patrones SSOT marcados con [X] no tienen bajada concreta en ADRs ni invariantes: ${undocumented.map((p) => p.label).join(", ")}. Documenta umbrales, responsabilidades y alcance por módulo.`,
+        refs: undocumented.map((p) => p.id),
+      });
+    }
+  }
+
+  // 6. Campos monetarios o de costo tipados como String en vez de Decimal/Numeric.
+  const stringMoneyFields: string[] = [];
+  for (const entity of spec.entities) {
+    for (const field of entity.fields) {
+      if (
+        MONETARY_FIELD_RE.test(field.name) &&
+        !MONETARY_FIELD_EXCLUDE_RE.test(field.name) &&
+        STRING_TYPE_RE.test(field.type.trim())
+      ) {
+        stringMoneyFields.push(`${entity.name}.${field.name}`);
+      }
+    }
+  }
+  if (stringMoneyFields.length > 0) {
+    gaps.push({
+      severity: "medium",
+      area: "invariant",
+      description: `Campos monetarios o de costo declarados como String en lugar de Decimal numérico (${stringMoneyFields.join(", ")}). Usa DECIMAL(12,6) o DECIMAL(10,2).`,
+      refs: stringMoneyFields.slice(0, 12),
+    });
+  }
+
+  // 7. Placeholders sin resolver heredados del BRD (p. ej. "X tokens IA/mes").
+  const placeholderSources: string[] = [];
+  for (const item of spec.scope.inScope) {
+    if (PLACEHOLDER_QUANTITY_RE.test(item)) placeholderSources.push(`scope.inScope: ${item.slice(0, 60)}`);
+  }
+  for (const inv of spec.invariants) {
+    if (PLACEHOLDER_QUANTITY_RE.test(`${inv.title} ${inv.rule}`)) placeholderSources.push(inv.id);
+  }
+  if (placeholderSources.length > 0) {
+    gaps.push({
+      severity: "low",
+      area: "business",
+      description:
+        "Se detectaron placeholders numéricos sin concretar (p. ej. «X tokens/mes»). Reemplázalos por una cuota configurable en entidad/variable o un supuesto numérico en ADR.",
+      refs: placeholderSources.slice(0, 8),
+    });
+  }
+
+  // 8. Consistencia de puertos entre servicios de infraestructura (§7) y variables de entorno (PORT / API_URL / CORS).
+  const apiSvc = spec.infra.services.find((s) => /^(?:api|backend|server)$/i.test(s.name.trim()));
+  if (apiSvc && apiSvc.ports.length > 0) {
+    const portMatch = apiSvc.ports[0]?.match(/(\d{2,5})\s*:\s*(\d{2,5})/);
+    const containerPort = portMatch?.[2];
+    const portEnv = spec.infra.envVars.find((v) => /^(?:PORT|API_PORT)$/i.test(v.name.trim()));
+    const envPortNum = portEnv?.example?.match(/\b(\d{2,5})\b/)?.[1];
+    if (containerPort && envPortNum && containerPort !== envPortNum) {
+      gaps.push({
+        severity: "medium",
+        area: "business",
+        description: `El servicio \`${apiSvc.name}\` expone el puerto contenedor ${containerPort} (${apiSvc.ports[0]}), pero \`${portEnv!.name}\` tiene ejemplo ${envPortNum}. Alinea puertos con Dokploy/proxy y CORS.`,
+        refs: [apiSvc.name, portEnv!.name],
+      });
+    }
   }
 
   return gaps;

@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import type {
   AemMarketScope,
+  GovernancePatternConflict,
   GovernancePatternCorrection,
   MddUpstreamSyncStatus,
 } from "@theforge/shared-types";
@@ -87,9 +88,11 @@ export type WorkshopModalsProps = {
   mddPatternCompatOpen: boolean;
   setMddPatternCompatOpen: (open: boolean) => void;
   mddPatternCompatCorrections: readonly GovernancePatternCorrection[];
+  mddPatternCompatConflicts: readonly GovernancePatternConflict[];
+  mddPatternCompatSelectedIds: ReadonlySet<string>;
   mddPatternCompatConfirmLabel: string;
   mddPatternCompatLoading: boolean;
-  onMddPatternCompatConfirm: () => void | Promise<void>;
+  onMddPatternCompatConfirm: (resolvedIds?: Set<string>) => void | Promise<void>;
   aemGenerateDialogOpen: boolean;
   setAemGenerateDialogOpen: (open: boolean) => void;
   aemGenerateLoading: boolean;

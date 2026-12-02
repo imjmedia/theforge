@@ -25,9 +25,25 @@ function replaceSectionBody(md: string, sectionNum: number, newSectionBody: stri
   return `${md.slice(0, start)}${newSectionBody.trim()}\n${md.slice(end)}`.trim();
 }
 
-function injectBlock(sectionMarkdown: string, heading: string, body: string): string {
-  if (sectionMarkdown.includes(body.slice(0, 40))) return sectionMarkdown;
-  return `${sectionMarkdown.trim()}\n\n### ${heading}\n\n${body}\n`;
+/** Recorta texto en límite de palabra sin cortar palabras a la mitad. */
+export function truncateAtWordBoundary(text: string, maxLen: number): string {
+  const s = text.trim();
+  if (s.length <= maxLen) return s;
+  const slice = s.slice(0, maxLen);
+  const lastSpace = slice.lastIndexOf(" ");
+  const cut = lastSpace >= Math.floor(maxLen * 0.5) ? slice.slice(0, lastSpace) : slice;
+  return `${cut.replace(/[\s,.;:–—-]+$/, "")}…`;
+}
+
+function appendToTraceabilitySubsection(sectionMarkdown: string, bulletLine: string): string {
+  const dedupKey = bulletLine.slice(0, 60);
+  if (sectionMarkdown.includes(dedupKey)) return sectionMarkdown;
+  const heading = "### Trazabilidad BRD";
+  const trimmed = sectionMarkdown.trim();
+  if (trimmed.includes(heading)) {
+    return `${trimmed}\n${bulletLine}\n`;
+  }
+  return `${trimmed}\n\n${heading}\n\n${bulletLine}\n`;
 }
 
 export type BrdMddPrePatchResult = {
@@ -60,15 +76,16 @@ export function patchMddFromBrdTraceability(
 
   for (const item of missing.slice(0, 25)) {
     const kind = item.kind ?? "rule";
-    const label = item.label.slice(0, 200);
-    const note = `*(Auto-trazabilidad BRD: ${item.brdSection ?? "BRD"} / ${item.brdSubsection ?? "—"})*`;
+    const label = truncateAtWordBoundary(item.label, 220);
+    const origin = item.brdSubsection ? `${item.brdSection ?? "BRD"} / ${item.brdSubsection}` : (item.brdSection ?? "BRD");
+    const bulletLine = `- ${label} *(BRD: ${origin})*`;
 
     if (kind === "permission" || kind === "formula" || kind === "rule") {
-      s5 = injectBlock(s5, `BRD — ${label.slice(0, 60)}`, `- ${label}\n${note}`);
-      injected.push(`§5: ${label.slice(0, 80)}`);
+      s5 = appendToTraceabilitySubsection(s5, bulletLine);
+      injected.push(`§5: ${truncateAtWordBoundary(label, 80)}`);
     } else {
-      s1 = injectBlock(s1, `BRD — ${label.slice(0, 60)}`, `- ${label}\n${note}`);
-      injected.push(`§1: ${label.slice(0, 80)}`);
+      s1 = appendToTraceabilitySubsection(s1, bulletLine);
+      injected.push(`§1: ${truncateAtWordBoundary(label, 80)}`);
     }
   }
 

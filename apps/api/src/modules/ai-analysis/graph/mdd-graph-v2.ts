@@ -137,6 +137,10 @@ export function buildSystemSpecSchemaPrompt(): string {
 export const MddV2StateAnnotation = Annotation.Root({
   dbgaContent: Annotation<string>(),
   brdContent: Annotation<string | undefined>(),
+  /** Bloque formateado de patrones SSOT marcados con [X] para inyectar a clarifier/architect/auditor. */
+  governancePatternsBlock: Annotation<string | undefined>(),
+  /** IDs de patrones SSOT marcados con [X] (p. ej. `outbox-pattern`, `circuit-breaker`). */
+  activePatternIds: Annotation<string[] | undefined>(),
   /** Nombre del proyecto: se inyecta de forma determinista en `SystemSpecGraph.projectName` (no lo decide el LLM). */
   projectName: Annotation<string | undefined>(),
   autonomous: Annotation<boolean | undefined>(),
@@ -203,8 +207,89 @@ function describeLlmFailure(label: string, budgetMs: number, res: LlmFailure): s
 }
 
 function briefOf(state: MddV2State): string {
+  const parts: string[] = [];
+  const gov = state.governancePatternsBlock?.trim();
+  if (gov) parts.push(`## Patrones SSOT activos\n${gov}`);
   const brd = state.brdContent?.trim();
-  return `${brd ? `## BRD\n${brd}\n\n` : ""}## Brief\n${state.dbgaContent ?? ""}`;
+  if (brd) parts.push(`## BRD\n${brd}`);
+  parts.push(`## Brief\n${state.dbgaContent ?? ""}`);
+  return parts.join("\n\n");
+}
+
+/**
+ * Red de seguridad determinista: si `outbox-pattern` está activo ([X]) y el arquitecto omitió
+ * la entidad `OutboxEvent` (`outbox_events`), la inyecta junto con un ADR canónico antes de compilar
+ * `schema.prisma`, `erDiagram` y MDD §3.
+ */
+export function ensureOutboxInSpecIfActive(
+  spec: SystemSpecGraph,
+  activePatternIds?: readonly string[],
+): SystemSpecGraph {
+  if (!activePatternIds?.includes("outbox-pattern")) return spec;
+  const hasOutboxEntity = spec.entities.some(
+    (e) => /outbox/i.test(e.name) || /outbox/i.test(e.tableName ?? ""),
+  );
+  const hasOutboxAdr = spec.adrs.some((a) => /outbox/i.test(`${a.id} ${a.title} ${a.decision}`));
+  if (hasOutboxEntity && hasOutboxAdr) return spec;
+
+  const queueHint = spec.stack.queue?.trim() || "cola de mensajes / BullMQ";
+  const nextEntities = hasOutboxEntity
+    ? spec.entities
+    : [
+        ...spec.entities,
+        {
+          name: "OutboxEvent",
+          tableName: "outbox_events",
+          primaryKey: "id",
+          indexes: ["status, next_retry_at", "aggregate_type, aggregate_id"],
+          fields: [
+            { name: "id", type: "UUID", required: true, constraints: [{ type: "unique" as const }] },
+            { name: "aggregate_type", type: "VARCHAR(100)", required: true, constraints: [{ type: "required" as const }] },
+            { name: "aggregate_id", type: "UUID", required: true, constraints: [{ type: "required" as const }] },
+            { name: "event_type", type: "VARCHAR(120)", required: true, constraints: [{ type: "required" as const }] },
+            { name: "payload", type: "JSONB", required: true, constraints: [{ type: "required" as const }] },
+            {
+              name: "status",
+              type: "VARCHAR(20)",
+              required: true,
+              constraints: [{ type: "default" as const, value: "pending" }, { type: "index" as const }],
+            },
+            {
+              name: "attempts",
+              type: "Int",
+              required: true,
+              constraints: [{ type: "default" as const, value: "0" }],
+            },
+            { name: "next_retry_at", type: "DateTime", required: false, constraints: [] },
+            { name: "last_error", type: "String", required: false, constraints: [] },
+            {
+              name: "created_at",
+              type: "DateTime",
+              required: true,
+              constraints: [{ type: "default" as const, value: "now()" }],
+            },
+            { name: "published_at", type: "DateTime", required: false, constraints: [] },
+          ],
+        },
+      ];
+
+  const nextAdrs = hasOutboxAdr
+    ? spec.adrs
+    : [
+        ...spec.adrs,
+        {
+          id: "ADR-OUTBOX",
+          title: "Patrón Transactional Outbox para publicación asíncrona",
+          decision: `Toda mutación de dominio que emita eventos asíncronos (invitaciones, registros, cambios de estado) persiste el registro de dominio y el evento en \`outbox_events\` dentro de la misma transacción ACID de base de datos. Un worker/relay dedicado hace polling con bloqueo optimista (\`FOR UPDATE SKIP LOCKED\`) sobre registros \`pending\`, publica a ${queueHint} con clave de idempotencia \`outbox_events.id\`, aplica backoff exponencial en \`attempts\`/\`next_retry_at\` y marca \`published_at\` al confirmar.`,
+          rationale: "Desacopla las escrituras de dominio de la disponibilidad del broker y evita eventos perdidos o publicados sin commit (dual-write).",
+        },
+      ];
+
+  return {
+    ...spec,
+    entities: nextEntities,
+    adrs: nextAdrs,
+  };
 }
 
 /** Tope de caracteres del JSON previo que se re-envía en una reparación. */
@@ -375,8 +460,9 @@ export function createMddGraphV2(options: MddGraphV2Options) {
 
   const deterministicCompiler = async (state: MddV2State): Promise<Partial<MddV2State>> => {
     start("deterministic_compiler");
-    const spec = state.systemSpecGraph;
-    if (!spec) return {};
+    const rawSpec = state.systemSpecGraph;
+    if (!rawSpec) return {};
+    const spec = ensureOutboxInSpecIfActive(rawSpec, state.activePatternIds);
     const bundle = compileSystemSpecBundle(spec);
     const verdict = evaluateSystemSpecSemaphore(spec);
     return {
@@ -393,13 +479,18 @@ export function createMddGraphV2(options: MddGraphV2Options) {
     start("domain_auditor");
     const spec = state.systemSpecGraph;
     if (!spec) return {};
-    // Huecos deterministas (versiones sin fijar, rol de BD, eventos): se reportan siempre,
-    // aunque el auditor LLM falle, porque un agente implementador los tendría que inventar.
-    const readinessGaps = collectImplementationReadinessGaps(spec);
+    // Huecos deterministas (versiones sin fijar, rol de BD, eventos, patrones SSOT sin ADR, Decimal, puertos):
+    // se reportan siempre, aunque el auditor LLM falle, porque un agente implementador los tendría que inventar.
+    const readinessGaps = collectImplementationReadinessGaps(spec, {
+      activePatternIds: state.activePatternIds,
+    });
+    const auditorPayload = state.governancePatternsBlock?.trim()
+      ? `## Patrones SSOT activos\n${state.governancePatternsBlock.trim()}\n\n## SystemSpecGraph\n${JSON.stringify(spec)}`
+      : JSON.stringify(spec);
     const res = await invokeLlmStructured<AuditorOutput>({
       ...invokeOverrides,
       llm: auditorLlm,
-      messages: [new SystemMessage(DOMAIN_AUDITOR_V2_PROMPT), new HumanMessage(JSON.stringify(spec))],
+      messages: [new SystemMessage(DOMAIN_AUDITOR_V2_PROMPT), new HumanMessage(auditorPayload)],
       schema: auditorOutputSchema as unknown as z.ZodType<AuditorOutput>,
       tag: "DomainAuditorV2",
       repairAttempts: 1,

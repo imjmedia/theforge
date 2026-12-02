@@ -29,17 +29,66 @@ function resolveDatasourceProvider(database: string | undefined): "postgresql" |
   return "postgresql";
 }
 
-function mapFieldTypeToPrisma(rawType: string): string {
-  const t = rawType.trim().toLowerCase();
-  if (t === "int" || t === "integer") return "Int";
-  if (t === "bigint") return "BigInt";
-  if (t === "float" || t === "number" || t === "double") return "Float";
-  if (t === "decimal" || t === "numeric") return "Decimal";
-  if (t === "boolean" || t === "bool") return "Boolean";
-  if (t === "datetime" || t === "date" || t === "timestamp" || t === "timestamptz") return "DateTime";
-  if (t === "json" || t === "jsonb") return "Json";
-  if (t === "bytes" || t === "bytea") return "Bytes";
-  return "String";
+interface PrismaTypeMapping {
+  prismaType: string;
+  nativeAttr?: string;
+}
+
+function mapFieldTypeToPrisma(
+  rawType: string,
+  provider: "postgresql" | "sqlite" | "mysql" = "postgresql",
+): PrismaTypeMapping {
+  const t = rawType.trim().toLowerCase().replace(/\s+/g, " ");
+  const decimalMatch = t.match(/^(?:decimal|numeric)\s*(?:\(\s*(\d+)\s*(?:,\s*(\d+)\s*)?\))?$/);
+  if (decimalMatch || t === "money") {
+    const precision = decimalMatch?.[1];
+    const scale = decimalMatch?.[2] ?? "0";
+    const nativeAttr =
+      precision && (provider === "postgresql" || provider === "mysql")
+        ? `@db.Decimal(${precision}, ${scale})`
+        : undefined;
+    return { prismaType: "Decimal", nativeAttr };
+  }
+  if (
+    t === "int" ||
+    t === "integer" ||
+    t === "int2" ||
+    t === "int4" ||
+    t === "smallint" ||
+    t === "tinyint" ||
+    t === "serial" ||
+    t === "smallserial"
+  ) {
+    return { prismaType: "Int" };
+  }
+  if (t === "bigint" || t === "int8" || t === "bigserial") return { prismaType: "BigInt" };
+  if (
+    t === "float" ||
+    t === "float4" ||
+    t === "float8" ||
+    t === "number" ||
+    t === "double" ||
+    t === "double precision" ||
+    t === "real"
+  ) {
+    return { prismaType: "Float" };
+  }
+  if (t === "boolean" || t === "bool") return { prismaType: "Boolean" };
+  if (
+    t === "datetime" ||
+    t === "date" ||
+    t === "timestamp" ||
+    t === "timestamptz" ||
+    t === "timestamp with time zone" ||
+    t === "timestamp without time zone"
+  ) {
+    return { prismaType: "DateTime" };
+  }
+  if (t === "json" || t === "jsonb") return { prismaType: "Json" };
+  if (t === "bytes" || t === "bytea" || t === "blob" || t === "binary" || t === "varbinary") {
+    return { prismaType: "Bytes" };
+  }
+  return { prismaType: "String" };
 }
 
 function formatPrismaDefault(rawValue: string, prismaType: string): string {
@@ -282,7 +331,7 @@ export function compileSystemSpecToPrismaSchema(spec: SystemSpecGraph): string {
     lines.push(`model ${pascal} {`);
 
     for (const field of entity.fields) {
-      lines.push(formatScalarFieldLine(field, pk, pendingRelations, pascal));
+      lines.push(formatScalarFieldLine(field, pk, pendingRelations, pascal, provider));
     }
 
     for (const relLine of forwardLinesByModel.get(pascal) ?? []) {
@@ -312,8 +361,9 @@ function formatScalarFieldLine(
   pk: string,
   relations: readonly PendingRelation[],
   modelPascal: string,
+  provider: "postgresql" | "sqlite" | "mysql",
 ): string {
-  const prismaType = mapFieldTypeToPrisma(field.type);
+  const { prismaType, nativeAttr } = mapFieldTypeToPrisma(field.type, provider);
   const isPk = field.name === pk;
   const fkRel = relations.find(
     (r) => r.sourcePascal === modelPascal && r.scalarFieldName === field.name,
@@ -339,6 +389,9 @@ function formatScalarFieldLine(
       const formatted = formatPrismaDefault(defaultConstraint.value, prismaType);
       if (formatted) attrs.push(formatted);
     }
+  }
+  if (nativeAttr) {
+    attrs.push(nativeAttr);
   }
 
   const attrStr = attrs.length > 0 ? ` ${attrs.join(" ")}` : "";

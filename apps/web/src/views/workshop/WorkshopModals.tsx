@@ -65,6 +65,8 @@ export function WorkshopModals({
   mddPatternCompatOpen,
   setMddPatternCompatOpen,
   mddPatternCompatCorrections,
+  mddPatternCompatConflicts,
+  mddPatternCompatSelectedIds,
   mddPatternCompatConfirmLabel,
   mddPatternCompatLoading,
   onMddPatternCompatConfirm,
@@ -175,6 +177,8 @@ export function WorkshopModals({
         open={mddPatternCompatOpen}
         onOpenChange={setMddPatternCompatOpen}
         corrections={mddPatternCompatCorrections}
+        conflicts={mddPatternCompatConflicts}
+        selectedIds={mddPatternCompatSelectedIds}
         confirmLabel={mddPatternCompatConfirmLabel}
         loading={mddPatternCompatLoading}
         onConfirm={onMddPatternCompatConfirm}

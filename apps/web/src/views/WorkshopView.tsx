@@ -38,7 +38,7 @@ import {
   selectedPatternIdsFromMdd,
   updateMddGovernancePatterns,
 } from "@theforge/shared-types/mdd-governance-patterns";
-import type { GovernancePatternCorrection } from "@theforge/shared-types";
+import type { GovernancePatternConflict, GovernancePatternCorrection } from "@theforge/shared-types";
 import {
   offerGovernancePatternCompat,
   type PendingMddAfterPatternCompat,
@@ -181,6 +181,12 @@ export default function WorkshopView({
   const [patternCompatCorrections, setPatternCompatCorrections] = useState<
     GovernancePatternCorrection[]
   >([]);
+  const [patternCompatConflicts, setPatternCompatConflicts] = useState<
+    GovernancePatternConflict[]
+  >([]);
+  const [patternCompatSelectedIds, setPatternCompatSelectedIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [patternCompatCorrectedIds, setPatternCompatCorrectedIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -782,6 +788,8 @@ export default function WorkshopView({
         return;
       }
       setPatternCompatCorrections(offer.corrections);
+      setPatternCompatConflicts(offer.conflicts);
+      setPatternCompatSelectedIds(offer.originalSelectedIds);
       setPatternCompatCorrectedIds(offer.correctedIds);
       setPatternCompatConfirmLabel(confirmLabel);
       setPendingMddAfterPatternCompat(pending);
@@ -800,10 +808,10 @@ export default function WorkshopView({
     [patternCompatLoading],
   );
 
-  const executePendingMddAfterPatternCompat = useCallback(async () => {
+  const executePendingMddAfterPatternCompat = useCallback(async (chosenResolvedIds?: Set<string>) => {
     if (!pendingMddAfterPatternCompat || !projectId?.trim()) return;
     const pending = pendingMddAfterPatternCompat;
-    const correctedIds = patternCompatCorrectedIds;
+    const correctedIds = chosenResolvedIds ?? patternCompatCorrectedIds;
     setPatternCompatLoading(true);
     try {
       setPatternCompatOpen(false);
@@ -2266,6 +2274,8 @@ export default function WorkshopView({
     patternCompatOpen,
     setPatternCompatOpen: handlePatternCompatOpenChange,
     patternCompatCorrections,
+    patternCompatConflicts,
+    patternCompatSelectedIds,
     patternCompatConfirmLabel,
     patternCompatLoading,
     executePendingMddAfterPatternCompat,

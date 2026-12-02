@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { listGovernancePatternOptions } from "./mdd-governance-patterns.js";
 import {
+  applyGovernancePatternChoices,
+  detectGovernancePatternConflicts,
   GOVERNANCE_PATTERN_INCOMPATIBILITY_RULES,
   resolveGovernancePatternIncompatibilities,
 } from "./mdd-governance-pattern-compat.js";
@@ -42,5 +44,28 @@ describe("mdd-governance-pattern-compat", () => {
     const result = resolveGovernancePatternIncompatibilities(input);
     assert.deepEqual([...result.correctedIds].sort(), [...input].sort());
     assert.equal(result.corrections.length, 0);
+  });
+
+  it("detecta conflictos interactivos (hexagonal vs clean, monolito vs saga) y aplica la decisión del usuario", () => {
+    const selected = new Set([
+      "arquitectura-hexagonal-ports-adapters",
+      "clean-architecture-onion-architecture",
+      "monolito-modular",
+      "saga-transacciones-distribuidas",
+      "outbox-pattern",
+    ]);
+    const conflicts = detectGovernancePatternConflicts(selected);
+    assert.equal(conflicts.length, 2);
+
+    const hexVsClean = conflicts.find((c) => c.aId === "arquitectura-hexagonal-ports-adapters");
+    assert.ok(hexVsClean);
+    const chosen = applyGovernancePatternChoices(selected, {
+      [hexVsClean.id]: "clean-architecture-onion-architecture",
+    });
+    assert.ok(chosen.has("clean-architecture-onion-architecture"));
+    assert.ok(!chosen.has("arquitectura-hexagonal-ports-adapters"));
+    assert.ok(chosen.has("monolito-modular"));
+    assert.ok(!chosen.has("saga-transacciones-distribuidas"));
+    assert.ok(chosen.has("outbox-pattern"));
   });
 });

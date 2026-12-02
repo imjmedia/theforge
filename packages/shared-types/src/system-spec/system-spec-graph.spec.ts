@@ -203,4 +203,21 @@ describe("collectImplementationReadinessGaps", () => {
     spec.adrs.push({ id: "evento-documento-expirado", title: "Documento expirado", decision: "d", rationale: "r" });
     assert.equal(collectImplementationReadinessGaps(spec).some((g) => /eventos/.test(g.description)), false);
   });
+
+  it("detecta Outbox activo sin entidad outbox_events, patrones GoF sin ADR, campo monetario String, placeholders y puertos desalineados", () => {
+    const spec = buildSampleSystemSpec();
+    spec.entities[1]!.fields.push({ name: "estimated_cost_usd", type: "String", required: true, constraints: [] });
+    spec.scope.inScope.push("Cuota de X tokens IA/mes por plan");
+    spec.infra.services.push({ name: "api", image: "node:22-alpine", ports: ["3001:3001"] });
+    spec.infra.envVars.push({ name: "PORT", required: true, example: "4000", description: "Puerto API" });
+
+    const gaps = collectImplementationReadinessGaps(spec, {
+      activePatternIds: ["outbox-pattern", "circuit-breaker", "facade-fachada"],
+    });
+    assert.ok(gaps.some((g) => g.refs.includes("outbox_events")), "debe exigir entidad outbox_events");
+    assert.ok(gaps.some((g) => g.refs.includes("circuit-breaker") && g.refs.includes("facade-fachada")), "debe señalar patrones GoF/resiliencia sin ADR");
+    assert.ok(gaps.some((g) => g.refs.includes("Invoice.estimated_cost_usd")), "debe señalar campo monetario como String");
+    assert.ok(gaps.some((g) => /placeholders numéricos/i.test(g.description)), "debe señalar X tokens IA/mes");
+    assert.ok(gaps.some((g) => g.refs.includes("api") && g.refs.includes("PORT")), "debe señalar desalineación de puertos");
+  });
 });

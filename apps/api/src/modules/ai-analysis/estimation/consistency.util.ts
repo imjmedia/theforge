@@ -134,6 +134,15 @@ function pushItem(
  * Extrae ítems concretos del BRD: capacidades, entidades, fórmulas, UAT…
  * Ignora títulos H3 plantilla vacíos («Definición de entidades», «Fórmulas y umbrales»).
  */
+function truncateAtWordBoundary(text: string, maxLen: number): string {
+  const s = text.trim();
+  if (s.length <= maxLen) return s;
+  const slice = s.slice(0, maxLen);
+  const lastSpace = slice.lastIndexOf(" ");
+  const cut = lastSpace >= Math.floor(maxLen * 0.5) ? slice.slice(0, lastSpace) : slice;
+  return `${cut.replace(/[\s,.;:–—-]+$/, "")}…`;
+}
+
 export function extractBrdTraceabilityItems(brdText: string): BrdTraceabilityItem[] {
   const items: BrdTraceabilityItem[] = [];
   const seen = new Set<string>();
@@ -165,7 +174,7 @@ export function extractBrdTraceabilityItems(brdText: string): BrdTraceabilityIte
       currentKind = subsectionKind(title);
       if (!STRUCTURAL_H3.test(title) && !isNoiseConcept(title)) {
         pushItem(items, seen, {
-          label: title.slice(0, 120),
+          label: truncateAtWordBoundary(title, 160),
           brdSection: currentH2,
           brdSubsection: title,
           kind: currentKind,
@@ -178,7 +187,7 @@ export function extractBrdTraceabilityItems(brdText: string): BrdTraceabilityIte
       const c = normalizeConcept(line);
       if (!isNoiseConcept(c) && c.length >= 20) {
         pushItem(items, seen, {
-          label: c.slice(0, 140),
+          label: truncateAtWordBoundary(c, 180),
           brdSection: currentH2,
           brdSubsection: currentH3 || undefined,
           kind: "uat",
@@ -191,7 +200,7 @@ export function extractBrdTraceabilityItems(brdText: string): BrdTraceabilityIte
       const entity = parseEntityLabel(line);
       if (entity && !isNoiseConcept(entity)) {
         pushItem(items, seen, {
-          label: entity.slice(0, 80),
+          label: truncateAtWordBoundary(entity, 100),
           brdSection: currentH2,
           brdSubsection: currentH3 || undefined,
           kind: "entity",
@@ -206,7 +215,7 @@ export function extractBrdTraceabilityItems(brdText: string): BrdTraceabilityIte
       const c = normalizeConcept(raw);
       if (!isNoiseConcept(c)) {
         pushItem(items, seen, {
-          label: c.slice(0, 140),
+          label: truncateAtWordBoundary(c, 180),
           brdSection: currentH2,
           brdSubsection: currentH3 || undefined,
           kind: currentKind,
@@ -220,7 +229,7 @@ export function extractBrdTraceabilityItems(brdText: string): BrdTraceabilityIte
       const cells = line.split("|").map((c) => c.trim()).filter(Boolean);
       if (cells.length >= 2 && !/^(?:capacidad|rol|nivel)/i.test(cells[0]!)) {
         pushItem(items, seen, {
-          label: `${cells[0]} → ${cells.slice(1, 3).join(" / ")}`.slice(0, 120),
+          label: truncateAtWordBoundary(`${cells[0]} → ${cells.slice(1, 3).join(" / ")}`, 160),
           brdSection: currentH2,
           brdSubsection: currentH3 || undefined,
           kind: "permission",

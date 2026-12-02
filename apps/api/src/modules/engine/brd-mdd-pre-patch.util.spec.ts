@@ -52,4 +52,22 @@ test("patchMddFromBrdTraceability cierra brechas parciales detectadas por comput
   });
   assert.equal(after.gaps.length, 0, `esperaba 0 gaps tras parchear, quedaron: ${after.gaps.map((g) => g.concept).join("; ")}`);
   assert.equal(after.score, 100);
+  assert.ok(!/### BRD — /.test(patched.markdown), "no debe generar headings H3 truncados por ítem");
+  assert.ok(patched.markdown.includes("### Trazabilidad BRD"), "debe agrupar bajo ### Trazabilidad BRD");
+});
+
+test("patchMddFromBrdTraceability no corta palabras a la mitad en requisitos largos", () => {
+  const longBrd = `# BRD — SaaS IA
+
+## 2. Capacidades Funcionales del Producto
+
+### Suscripciones y credenciales
+- Activación automática de la suscripción y habilitación de funcionalidades premium al confirmar el pago en Stripe.
+- Almacenamiento seguro de credenciales sin posibilidad de lectura en texto plano desde la interfaz administrativa.
+`;
+  const patched = patchMddFromBrdTraceability(SAMPLE_MDD_PARTIAL, longBrd);
+  assert.ok(patched.markdown.includes("habilitación de funcionalidades"));
+  assert.ok(patched.markdown.includes("posibilidad de lectura"));
+  assert.ok(!patched.markdown.includes("habilitación de fu\n"));
+  assert.ok(!patched.markdown.includes("posibilidad de lec\n"));
 });
