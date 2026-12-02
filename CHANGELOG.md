@@ -4,6 +4,15 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+## [v2.2.1] — 2026-12-02
+
+### Added — Selector de nivel de razonamiento (`reasoningEffort`) y timeouts ampliados
+
+- **Detección compartida (`packages/shared-types/src/reasoning-model.util.ts`):** `isReasoningCapableModel` y `normalizeReasoningEffort` (`none | minimal | low | medium | high`) para modelos con *thinking* (`gemini-2.5/3/4`, `o1/o3/o4`, `gpt-5`, `claude-3.7/4/5`, `deepseek-r1`, `qwq/qwen3`, `grok-3-mini/4`).
+- **UI de Ajustes → Proveedores de IA (`ProviderConfigFormFields`, `user-provider-form.ts`, `ProviderInstanceModal`):** muestra el selector **Nivel de razonamiento (opcional)** cuando algún modelo configurado soporta razonamiento, persistiendo `extras.reasoningEffort`.
+- **Inyección en runtime (`create-dbga-llm.ts`):** `buildChatOpenAI` envía `modelKwargs.reasoning.effort` para OpenRouter (y `reasoning_effort` para OpenAI).
+- **Timeouts por defecto ampliados (`system-config.ts`):** `langgraph_mdd_v2_architect_budget_ms` subido a `900000` ms (`450s` primer intento) y `langgraph_llm_timeout_ms` a `300000` ms para tolerar modelos con razonamiento alto.
+
 ## [v2.2.0] — 2026-12-02
 
 ### Added — Configuración por agente MDD v2 y presupuestos dinámicos en Ajustes

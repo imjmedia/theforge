@@ -2,6 +2,7 @@ import type { BaseChatModel } from "@langchain/core/language_models/chat_models"
 import { ChatAnthropic } from "@langchain/anthropic";
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
 import { ChatOpenAI } from "@langchain/openai";
+import { isReasoningCapableModel, normalizeReasoningEffort } from "@theforge/shared-types";
 import {
   resolveLlmMaxTokensForPurpose,
   type LlmOutputTokenPurpose,
@@ -147,6 +148,16 @@ function buildChatOpenAI(
   // Cloudflare / OpenAI nativo en la cascada de detección. Si cambias la
   // estructura de configuración aquí, actualiza `readBaseURL()` en ese util
   // y la lista de heurísticas en `detectProviderFromBaseURL`.
+  const reasoningEffort = normalizeReasoningEffort(runtime.extras?.reasoningEffort);
+  const modelKwargs: Record<string, unknown> | undefined =
+    reasoningEffort && isReasoningCapableModel(model)
+      ? runtime.providerId === "openrouter"
+        ? { reasoning: { effort: reasoningEffort } }
+        : runtime.providerId === "openai"
+          ? { reasoning_effort: reasoningEffort === "none" ? "minimal" : reasoningEffort }
+          : undefined
+      : undefined;
+
   return new ChatOpenAI({
     model,
     temperature: resolveLangChainChatTemperature(temperatureOverride),
@@ -154,6 +165,7 @@ function buildChatOpenAI(
     timeout: resolveLlmTimeoutMs(),
     openAIApiKey: runtime.apiKey,
     configuration: { baseURL: runtime.baseURL },
+    ...(modelKwargs ? { modelKwargs } : {}),
   });
 }
 

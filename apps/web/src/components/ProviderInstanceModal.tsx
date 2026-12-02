@@ -108,6 +108,7 @@ export function ProviderInstanceModal({
     sttModel: "",
     visionModel: "",
     visionModelFallback: "",
+    reasoningEffort: "",
     baseUrl: "",
     extras: {},
   });

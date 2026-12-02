@@ -1,3 +1,4 @@
+import { normalizeReasoningEffort } from "@theforge/shared-types";
 import type {
   ProviderCatalogEntry,
   ProviderInstanceSummary,
@@ -16,6 +17,7 @@ export interface UserProviderFormState {
   sttModel: string;
   visionModel: string;
   visionModelFallback: string;
+  reasoningEffort: string;
   baseUrl: string;
   extras: Record<string, string>;
 }
@@ -23,6 +25,10 @@ export interface UserProviderFormState {
 export function visionFallbackFromExtras(raw?: Record<string, unknown> | null): string {
   const v = raw?.visionModelFallback;
   return typeof v === "string" ? v : "";
+}
+
+export function reasoningEffortFromExtras(raw?: Record<string, unknown> | null): string {
+  return normalizeReasoningEffort(raw?.reasoningEffort) ?? "";
 }
 
 export function extrasFromRecord(
@@ -56,6 +62,7 @@ export function configFormFromInstance(
     sttModel: inst.sttModel ?? "",
     visionModel: inst.visionModel ?? "",
     visionModelFallback: visionFallbackFromExtras(inst.extras),
+    reasoningEffort: reasoningEffortFromExtras(inst.extras),
     baseUrl: inst.baseUrl ?? "",
     extras: extrasFromRecord(catalog, inst.extras),
   };
@@ -77,6 +84,7 @@ export function configFormFromUserConfig(
     sttModel: cfg.sttModel ?? catalog.defaultSttModel ?? "",
     visionModel: cfg.visionModel ?? catalog.defaultVisionModel ?? "",
     visionModelFallback: visionFallbackFromExtras(cfg.extras),
+    reasoningEffort: reasoningEffortFromExtras(cfg.extras),
     baseUrl: cfg.baseUrl ?? catalog.defaultBaseUrl,
     extras: extrasFromRecord(catalog, cfg.extras),
   };
@@ -98,6 +106,7 @@ export function createEmptyUserProviderForm(
     sttModel: catalog.defaultSttModel ?? "",
     visionModel: catalog.defaultVisionModel ?? "",
     visionModelFallback: "",
+    reasoningEffort: "",
     baseUrl: "",
     extras: Object.fromEntries(
       (catalog.extraFields ?? []).map((f) => [f.key, ""]),
@@ -153,11 +162,13 @@ export function buildExtrasPayload(
 /** Fusiona extras del catálogo con campos de visión (respaldo en JSON extras). */
 export function buildProviderExtrasPayload(
   catalog: ProviderCatalogEntry,
-  form: Pick<UserProviderFormState, "extras" | "visionModelFallback">,
+  form: Pick<UserProviderFormState, "extras" | "visionModelFallback" | "reasoningEffort">,
 ): Record<string, unknown> {
   const out = buildExtrasPayload(catalog, form.extras);
   const vf = form.visionModelFallback.trim();
   if (vf) out.visionModelFallback = vf;
+  const re = normalizeReasoningEffort(form.reasoningEffort);
+  if (re) out.reasoningEffort = re;
   return out;
 }
 

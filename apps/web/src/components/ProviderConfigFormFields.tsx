@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { ExternalLink, Eye, EyeOff } from "lucide-react";
 import { highMddTopModelCostHintEs } from "@theforge/business-rules";
+import { isReasoningCapableModel } from "@theforge/shared-types";
 import { Input } from "./ui";
 import { cn } from "@/lib/utils";
 import type { ProviderCatalogEntry } from "@/types/user-providers";
@@ -305,6 +306,30 @@ export function ProviderConfigFormFields({
           className={cn("font-mono text-xs", inputErrorClass("highComplexityChatModel"))}
         />
       </FormField>
+
+      {[form.chatModel, form.architectChatModel, form.clarifierChatModel, form.auditorChatModel].some((m) =>
+        isReasoningCapableModel(m),
+      ) ? (
+        <FormField
+          id={`${idPrefix}-reasoning-effort`}
+          label="Nivel de razonamiento (opcional)"
+          hint="Para modelos con thinking (Gemini 2.5/3/4, o1/o3/o4, GPT-5, Claude 4). «Bajo» o «Medio» evita timeouts en el Arquitecto MDD v2; «Alto» requiere presupuestos amplios en Ajustes → Sistema."
+        >
+          <select
+            id={`${idPrefix}-reasoning-effort`}
+            value={form.reasoningEffort}
+            onChange={(e) => onPatch({ reasoningEffort: e.target.value })}
+            className="flex h-9 w-full rounded-md border border-[var(--input)] bg-[var(--background)] px-3 py-1 text-sm text-[var(--foreground)] shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--ring)]"
+          >
+            <option value="">Automático (default del modelo)</option>
+            <option value="none">Sin razonamiento (none — más rápido)</option>
+            <option value="minimal">Mínimo (minimal)</option>
+            <option value="low">Bajo (low — recomendado para JSON)</option>
+            <option value="medium">Medio (medium)</option>
+            <option value="high">Alto (high — más lento)</option>
+          </select>
+        </FormField>
+      ) : null}
 
       {catalog.supportsEmbeddings ? (
         <ModelInput
