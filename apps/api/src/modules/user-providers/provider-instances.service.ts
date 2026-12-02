@@ -34,6 +34,8 @@ export interface UpsertProviderInstanceDto {
   chatModel?: string;
   chatModelFallbacks?: string[];
   auditorChatModel?: string | null;
+  clarifierChatModel?: string | null;
+  architectChatModel?: string | null;
   highComplexityChatModel?: string | null;
   embeddingModel?: string | null;
   embeddingDimension?: number | null;
@@ -61,6 +63,8 @@ function mapInstanceRow(
     chatModel: string;
     chatModelFallbacks: string[];
     auditorChatModel: string | null;
+    clarifierChatModel: string | null;
+    architectChatModel: string | null;
     highComplexityChatModel: string | null;
     embeddingModel: string | null;
     embeddingDimension: number | null;
@@ -88,6 +92,8 @@ function mapInstanceRow(
     chatModel: row.chatModel,
     chatModelFallbacks: row.chatModelFallbacks,
     auditorChatModel: row.auditorChatModel,
+    clarifierChatModel: row.clarifierChatModel,
+    architectChatModel: row.architectChatModel,
     highComplexityChatModel: row.highComplexityChatModel,
     embeddingModel: row.embeddingModel,
     embeddingDimension: row.embeddingDimension,
@@ -169,6 +175,8 @@ export class ProviderInstancesService {
         chatModel: true,
         chatModelFallbacks: true,
         auditorChatModel: true,
+        clarifierChatModel: true,
+        architectChatModel: true,
         highComplexityChatModel: true,
         embeddingModel: true,
         embeddingDimension: true,
@@ -234,6 +242,8 @@ export class ProviderInstancesService {
         chatModel: dto.chatModel,
         chatModelFallbacks: dto.chatModelFallbacks,
         auditorChatModel: dto.auditorChatModel,
+        clarifierChatModel: dto.clarifierChatModel,
+        architectChatModel: dto.architectChatModel,
         highComplexityChatModel: dto.highComplexityChatModel,
         embeddingModel: dto.embeddingModel,
         embeddingDimension: dto.embeddingDimension,
@@ -296,6 +306,8 @@ export class ProviderInstancesService {
       chatModel: string;
       chatModelFallbacks: string[];
       auditorChatModel: string | null;
+      clarifierChatModel: string | null;
+      architectChatModel: string | null;
       highComplexityChatModel: string | null;
       embeddingModel: string | null;
       embeddingDimension: number | null;
@@ -333,6 +345,14 @@ export class ProviderInstancesService {
       chatModelFallbacks: dto.chatModelFallbacks ?? existing?.chatModelFallbacks,
       auditorChatModel:
         dto.auditorChatModel !== undefined ? dto.auditorChatModel : existing?.auditorChatModel,
+      clarifierChatModel:
+        dto.clarifierChatModel !== undefined
+          ? dto.clarifierChatModel
+          : existing?.clarifierChatModel,
+      architectChatModel:
+        dto.architectChatModel !== undefined
+          ? dto.architectChatModel
+          : existing?.architectChatModel,
       highComplexityChatModel:
         dto.highComplexityChatModel !== undefined
           ? dto.highComplexityChatModel
@@ -352,6 +372,8 @@ export class ProviderInstancesService {
         models.chatModel,
         ...models.chatModelFallbacks,
         ...(models.auditorChatModel ? [models.auditorChatModel] : []),
+        ...(models.clarifierChatModel ? [models.clarifierChatModel] : []),
+        ...(models.architectChatModel ? [models.architectChatModel] : []),
         ...(models.highComplexityChatModel ? [models.highComplexityChatModel] : []),
       ]);
     }

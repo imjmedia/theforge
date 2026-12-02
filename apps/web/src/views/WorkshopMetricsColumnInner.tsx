@@ -152,6 +152,7 @@ export function WorkshopMetricsColumnInner({
   const hasSpec = (specContent ?? "").trim().length > 0;
   const complexity = project?.complexity ?? "HIGH";
   const isLegacyProject = project?.projectType === "LEGACY";
+  const isV2Compiled = project?.specEngineVersion === "V2" && !isLegacyProject;
   const activeStageId = useWorkshopStore((s) => s.activeStageId);
   const workshopStages = useWorkshopStore((s) => s.workshopStages);
   const workshopStagesList = workshopStages.length > 0 ? workshopStages : (project?.stages ?? []);
@@ -639,7 +640,7 @@ export function WorkshopMetricsColumnInner({
             </button>
           </div>
 
-          {conformance && (
+          {!isV2Compiled && conformance && (
             <div className="min-w-0 space-y-2">
               <div className="flex flex-col gap-2">
                 <h3 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-[var(--foreground)]">
@@ -1393,7 +1394,7 @@ export function WorkshopMetricsColumnInner({
                           {deliveryGate.blockers[0] ?? "advertencias pendientes"}
                         </li>
                       ) : null}
-                      {hasKnownGenerationGaps && conformance?.blueprintDataModel?.ok === false ? (
+                      {!isV2Compiled && hasKnownGenerationGaps && conformance?.blueprintDataModel?.ok === false ? (
                         <li>Blueprint no cubre el modelo de datos del MDD (§3).</li>
                       ) : null}
                       {(crossDocumentGaps?.length ?? 0) > 0 ? (

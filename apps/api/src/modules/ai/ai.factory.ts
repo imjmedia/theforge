@@ -38,6 +38,14 @@ export class AIFactory {
     return this.userProviders.resolveHighComplexityRuntime(userId);
   }
 
+  async resolveClarifierRuntime(userId: string): Promise<UserLLMRuntime> {
+    return this.userProviders.resolveClarifierRuntime(userId);
+  }
+
+  async resolveArchitectRuntime(userId: string): Promise<UserLLMRuntime> {
+    return this.userProviders.resolveArchitectRuntime(userId);
+  }
+
   async createForUser(userId: string): Promise<LLMProvider> {
     const runtime = await this.resolveRuntime(userId);
     return this.create(runtime);

@@ -1,6 +1,5 @@
 import { Injectable, Logger } from "@nestjs/common";
-import { createHash } from "node:crypto";
-import { evaluateSystemSpecSemaphore, systemSpecGraphSchema } from "@theforge/shared-types";
+import { systemSpecGraphSchema } from "@theforge/shared-types";
 import { ConformanceService } from "../engine/conformance.service.js";
 import { PrismaService } from "../../prisma/prisma.service.js";
 import { buildSemaphoreInputs } from "../ai-analysis/estimation/semaphore-inputs.factory.js";
@@ -53,23 +52,13 @@ export class StageSemaphoreSyncService {
       (await this.estimation.resolveAuditorGapsForPersisted(pid, sid, content));
 
     const run = async (): Promise<StageSemaphoreSyncResult | null> => {
-      const built = parsedSystemSpec?.success
-        ? (() => {
-            const verdict = evaluateSystemSpecSemaphore(parsedSystemSpec.data, {
-              source: "persisted",
-            });
-            const inputsHash = createHash("sha256")
-              .update(JSON.stringify(parsedSystemSpec.data))
-              .digest("hex");
-            return { verdict, inputsHash };
-          })()
-        : await buildSemaphoreInputs(this.prisma, this.conformance, {
-            projectId: pid,
-            stageId: sid,
-            content,
-            source: "persisted",
-            auditorGaps,
-          });
+      const built = await buildSemaphoreInputs(this.prisma, this.conformance, {
+        projectId: pid,
+        stageId: sid,
+        content,
+        source: "persisted",
+        auditorGaps,
+      });
       const { verdict, inputsHash } = built;
       const liveStatus = verdict.status as SemaphoreStatusLive;
       const precisionScore = Math.min(100, Math.max(0, Math.round(verdict.headline)));

@@ -24,6 +24,7 @@ export function WorkshopAuditModal({
   activeStageId,
   effectiveMddTrimmed,
   canRegenerateMddSection,
+  isV2Compiled = false,
   mddSectionRegenDisabledReason,
   onRegenerateMddSection,
   onReapplyMddFormat,
@@ -106,7 +107,7 @@ export function WorkshopAuditModal({
                               {reason}
                             </p>
                           ) : null}
-                          {needsAction ? (
+                          {needsAction && !isV2Compiled ? (
                             <button
                               type="button"
                               onClick={() => void onRegenerateMddSection(row.section)}
@@ -146,7 +147,7 @@ export function WorkshopAuditModal({
               </h4>
               <ul className="space-y-2">
                 {mddReadinessHints.map((hint: string, i: number) => {
-                  const hintActions = resolveMddReadinessHintActions(hint);
+                  const hintActions = isV2Compiled ? [] : resolveMddReadinessHintActions(hint);
                   return (
                     <li key={i} className="flex items-start gap-2 text-xs text-[var(--muted-foreground)]">
                       <span className="text-[var(--primary)] mt-0.5 shrink-0">▶</span>

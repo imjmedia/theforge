@@ -420,6 +420,8 @@ export function resolveInstanceChatModelWhitelist(instance: {
   chatModelFallbacks: string[];
   allowedChatModels: string[];
   auditorChatModel?: string | null;
+  clarifierChatModel?: string | null;
+  architectChatModel?: string | null;
   highComplexityChatModel?: string | null;
   extras?: Record<string, unknown> | null;
 }): string[] {
@@ -437,6 +439,8 @@ export function resolveInstanceChatModelWhitelist(instance: {
     instance.chatModel,
     ...fallbacks,
     ...(instance.auditorChatModel?.trim() ? [instance.auditorChatModel.trim()] : []),
+    ...(instance.clarifierChatModel?.trim() ? [instance.clarifierChatModel.trim()] : []),
+    ...(instance.architectChatModel?.trim() ? [instance.architectChatModel.trim()] : []),
     ...(instance.highComplexityChatModel?.trim()
       ? [instance.highComplexityChatModel.trim()]
       : []),

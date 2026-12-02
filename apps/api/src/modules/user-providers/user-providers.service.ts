@@ -522,12 +522,43 @@ export class UserProvidersService {
   }
 
   /**
-   * Runtime para §3 (modelo de datos) en pipeline MDD HIGH.
+   * Runtime para §3 (modelo de datos) en pipeline MDD HIGH (v1).
    * Usa `highComplexityChatModel` en la instancia activa; si no hay override, `resolveRuntime`.
    */
   async resolveHighComplexityRuntime(userId: string): Promise<UserLLMRuntime> {
+    return this.resolveRuntimeWithInstanceOverride(userId, (inst) => inst.highComplexityChatModel);
+  }
+
+  /**
+   * Runtime para el agente Clarificador del pipeline MDD v2.
+   * Usa `clarifierChatModel` en la instancia activa; si no hay override, `resolveRuntime`.
+   */
+  async resolveClarifierRuntime(userId: string): Promise<UserLLMRuntime> {
+    return this.resolveRuntimeWithInstanceOverride(userId, (inst) => inst.clarifierChatModel);
+  }
+
+  /**
+   * Runtime para el agente Arquitecto del pipeline MDD v2.
+   * Usa `architectChatModel` en la instancia activa; si no hay override, `resolveRuntime`.
+   */
+  async resolveArchitectRuntime(userId: string): Promise<UserLLMRuntime> {
+    return this.resolveRuntimeWithInstanceOverride(userId, (inst) => inst.architectChatModel);
+  }
+
+  private async resolveRuntimeWithInstanceOverride(
+    userId: string,
+    pickOverride: (instance: ProviderInstance) => string | null | undefined,
+  ): Promise<UserLLMRuntime> {
     const tenant = await this.resolveTenantInstanceForUser(userId);
-    if (tenant) return this.runtimeFromTenantInstanceForHighComplexity(userId, tenant);
+    if (tenant) {
+      const override = pickOverride(tenant)?.trim();
+      if (override) {
+        return this.runtimeFromTenantInstance(userId, tenant, {
+          chatModelOverride: override,
+        });
+      }
+      return this.runtimeFromTenantInstance(userId, tenant);
+    }
     return this.resolveRuntime(userId);
   }
 
@@ -536,19 +567,6 @@ export class UserProvidersService {
     instance: ProviderInstance,
   ): Promise<UserLLMRuntime> {
     const override = instance.auditorChatModel?.trim();
-    if (override) {
-      return this.runtimeFromTenantInstance(userId, instance, {
-        chatModelOverride: override,
-      });
-    }
-    return this.runtimeFromTenantInstance(userId, instance);
-  }
-
-  private async runtimeFromTenantInstanceForHighComplexity(
-    userId: string,
-    instance: ProviderInstance,
-  ): Promise<UserLLMRuntime> {
-    const override = instance.highComplexityChatModel?.trim();
     if (override) {
       return this.runtimeFromTenantInstance(userId, instance, {
         chatModelOverride: override,
@@ -843,6 +861,8 @@ export class UserProvidersService {
       chatModelFallbacks,
       allowedChatModels: instance.allowedChatModels,
       auditorChatModel: instance.auditorChatModel,
+      clarifierChatModel: instance.clarifierChatModel,
+      architectChatModel: instance.architectChatModel,
       highComplexityChatModel: instance.highComplexityChatModel,
       extras,
     });

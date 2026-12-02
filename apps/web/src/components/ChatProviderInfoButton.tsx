@@ -155,6 +155,12 @@ export function ChatProviderInfoButton({ onOpenSettings }: ChatProviderInfoButto
   const explicitAuditor = instance?.auditorChatModel?.trim() || null;
   const auditorModel = explicitAuditor ?? chatModel;
   const auditorHint = explicitAuditor ? null : INHERITED_FROM_CHAT_HINT;
+  const explicitClarifier = instance?.clarifierChatModel?.trim() || null;
+  const clarifierModel = explicitClarifier ?? chatModel;
+  const clarifierHint = explicitClarifier ? null : INHERITED_FROM_CHAT_HINT;
+  const explicitArchitect = instance?.architectChatModel?.trim() || null;
+  const architectModel = explicitArchitect ?? chatModel;
+  const architectHint = explicitArchitect ? null : INHERITED_FROM_CHAT_HINT;
   const explicitHighModel = instance?.highComplexityChatModel?.trim() || null;
   const highComplexityModel = explicitHighModel ?? chatModel;
   const highComplexityHint = explicitHighModel ? null : INHERITED_FROM_CHAT_HINT;
@@ -356,8 +362,22 @@ export function ChatProviderInfoButton({ onOpenSettings }: ChatProviderInfoButto
                       alwaysShow
                     />
                     <ModelField
+                      icon={MessageSquare}
+                      label="Clarificador MDD v2"
+                      value={clarifierModel}
+                      hint={clarifierHint}
+                      alwaysShow
+                    />
+                    <ModelField
                       icon={Brain}
-                      label="Modelo top MDD HIGH"
+                      label="Arquitecto MDD v2"
+                      value={architectModel}
+                      hint={architectHint}
+                      alwaysShow
+                    />
+                    <ModelField
+                      icon={Brain}
+                      label="Modelo top MDD HIGH (v1)"
                       value={highComplexityModel}
                       hint={highComplexityHint}
                       alwaysShow

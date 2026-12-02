@@ -213,6 +213,25 @@ export function ProviderInstanceCardDesktop(props: ProviderInstanceCardProps) {
           <p className="truncate rounded-md bg-[color-mix(in_oklch,var(--muted)_40%,var(--card))] px-2 py-1 font-mono text-[11px] text-[var(--foreground-muted)]">
             {inst.chatModel}
           </p>
+          {(inst.clarifierChatModel || inst.architectChatModel || inst.auditorChatModel) ? (
+            <div className="flex flex-wrap gap-1 pt-0.5">
+              {inst.clarifierChatModel ? (
+                <span className="max-w-full truncate rounded bg-[color-mix(in_oklch,var(--muted)_35%,var(--card))] px-1.5 py-0.5 font-mono text-[10px] text-[var(--foreground-muted)]">
+                  Clarifier: {inst.clarifierChatModel}
+                </span>
+              ) : null}
+              {inst.architectChatModel ? (
+                <span className="max-w-full truncate rounded bg-[color-mix(in_oklch,var(--muted)_35%,var(--card))] px-1.5 py-0.5 font-mono text-[10px] text-[var(--foreground-muted)]">
+                  Architect: {inst.architectChatModel}
+                </span>
+              ) : null}
+              {inst.auditorChatModel ? (
+                <span className="max-w-full truncate rounded bg-[color-mix(in_oklch,var(--muted)_35%,var(--card))] px-1.5 py-0.5 font-mono text-[10px] text-[var(--foreground-muted)]">
+                  Auditor: {inst.auditorChatModel}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 self-center opacity-95 transition-opacity group-hover:opacity-100">

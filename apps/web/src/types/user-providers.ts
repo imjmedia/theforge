@@ -84,6 +84,8 @@ export interface ProviderInstanceSummary {
   chatModel: string;
   chatModelFallbacks: string[];
   auditorChatModel: string | null;
+  clarifierChatModel: string | null;
+  architectChatModel: string | null;
   highComplexityChatModel: string | null;
   embeddingModel: string | null;
   embeddingDimension: number | null;
@@ -110,6 +112,8 @@ export interface UpsertProviderInstanceBody {
   chatModel?: string;
   chatModelFallbacks?: string[];
   auditorChatModel?: string | null;
+  clarifierChatModel?: string | null;
+  architectChatModel?: string | null;
   highComplexityChatModel?: string | null;
   embeddingModel?: string | null;
   embeddingDimension?: number | null;

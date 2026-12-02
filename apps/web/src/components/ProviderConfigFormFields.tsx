@@ -229,7 +229,7 @@ export function ProviderConfigFormFields({
       <FormField
         id={`${idPrefix}-auditor-model`}
         label="Modelo auditor / planner (opcional)"
-        hint="MDD Auditor, Tasks Planner y Tasks Auditor LLM. Vacío = mismo que modelo de chat. Misma clave API y proveedor (p. ej. openai/gpt-4o en OpenRouter)."
+        hint="MDD Auditor (v1 y v2), Tasks Planner y Tasks Auditor LLM. Vacío = mismo que modelo de chat. Misma clave API y proveedor (p. ej. openai/gpt-4o en OpenRouter)."
         error={showError("auditorChatModel")}
       >
         <Input
@@ -247,8 +247,48 @@ export function ProviderConfigFormFields({
       </FormField>
 
       <FormField
+        id={`${idPrefix}-clarifier-model`}
+        label="Modelo clarificador MDD v2 (opcional)"
+        hint="Agente Clarificador del pipeline MDD v2. Vacío = mismo que modelo de chat. Ideal para un modelo rápido y económico."
+        error={showError("clarifierChatModel")}
+      >
+        <Input
+          id={`${idPrefix}-clarifier-model`}
+          value={form.clarifierChatModel}
+          onChange={(e) => {
+            onPatch({ clarifierChatModel: e.target.value });
+            onClearFieldError("clarifierChatModel");
+          }}
+          onBlur={() => onBlurField("clarifierChatModel")}
+          placeholder="p. ej. google/gemini-3.5-flash-lite"
+          aria-invalid={!!showError("clarifierChatModel")}
+          className={cn("font-mono text-xs", inputErrorClass("clarifierChatModel"))}
+        />
+      </FormField>
+
+      <FormField
+        id={`${idPrefix}-architect-model`}
+        label="Modelo arquitecto MDD v2 (opcional)"
+        hint="Agente Arquitecto estructurado (SystemSpecGraph) en MDD v2. Vacío = mismo que modelo de chat. Misma clave API y proveedor."
+        error={showError("architectChatModel")}
+      >
+        <Input
+          id={`${idPrefix}-architect-model`}
+          value={form.architectChatModel}
+          onChange={(e) => {
+            onPatch({ architectChatModel: e.target.value });
+            onClearFieldError("architectChatModel");
+          }}
+          onBlur={() => onBlurField("architectChatModel")}
+          placeholder="p. ej. anthropic/claude-sonnet-4.5"
+          aria-invalid={!!showError("architectChatModel")}
+          className={cn("font-mono text-xs", inputErrorClass("architectChatModel"))}
+        />
+      </FormField>
+
+      <FormField
         id={`${idPrefix}-high-complexity-model`}
-        label="Modelo top MDD HIGH (opcional)"
+        label="Modelo top MDD HIGH v1 (opcional)"
         hint={highMddTopModelCostHintEs()}
         error={showError("highComplexityChatModel")}
       >

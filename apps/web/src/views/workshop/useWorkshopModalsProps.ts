@@ -103,6 +103,7 @@ export function useWorkshopModalsProps(args: UseWorkshopModalsPropsArgs): Worksh
         activeStageId,
         effectiveMddTrimmed,
         canRegenerateMddSection,
+        isV2Compiled: args.specEngineVersion === "V2" && !isLegacyProject,
         mddSectionRegenDisabledReason,
         onRegenerateMddSection: (section) => void handleRegenerateMddSectionFromQuality(section),
         onReapplyMddFormat: () => void reapplyMddFormat(),

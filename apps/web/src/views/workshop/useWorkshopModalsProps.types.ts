@@ -18,6 +18,7 @@ import type {
 export interface UseWorkshopModalsPropsArgs {
   projectId: string;
   isLegacyProject: boolean;
+  specEngineVersion?: "V1" | "V2";
   onOpenSettings?: () => void;
   workshopStagesList: WorkshopStage[];
   activeStageId: string | null;

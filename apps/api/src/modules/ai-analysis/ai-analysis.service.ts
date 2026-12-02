@@ -1364,9 +1364,18 @@ export class AiAnalysisService {
         : null;
       const userId = await this.resolveUserId(projectId);
       const runtime = await resolveMddRuntimeWithPreflight(this.aiFactory, userId);
-      // Cada nodo v2 con su tope de tokens y temperatura estructural (clarifier 4K, arquitecto 65K, auditor 16K).
-      const auditorRuntime = await this.aiFactory.resolveAuditorRuntime(userId);
-      const { clarifierLlm, architectLlm, auditorLlm } = createMddV2NodeLlms(runtime, auditorRuntime);
+      // Cada nodo v2 con su modelo opcional (clarifier/architect/auditor), tope de tokens y temperatura estructural.
+      const [clarifierRuntime, architectRuntime, auditorRuntime] = await Promise.all([
+        this.aiFactory.resolveClarifierRuntime(userId),
+        this.aiFactory.resolveArchitectRuntime(userId),
+        this.aiFactory.resolveAuditorRuntime(userId),
+      ]);
+      const { clarifierLlm, architectLlm, auditorLlm } = createMddV2NodeLlms(
+        runtime,
+        auditorRuntime,
+        undefined,
+        { clarifierRuntime, architectRuntime },
+      );
       const nodeStart = createMddNodeStartTracker();
       const graph = createMddGraphV2({
         llm: architectLlm,

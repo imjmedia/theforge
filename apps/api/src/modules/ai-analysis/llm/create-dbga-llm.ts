@@ -10,6 +10,7 @@ import {
 import type { AIFactory } from "../../ai/ai.factory.js";
 import type { UserLLMRuntime } from "../../ai/providers/llm-runtime.types.js";
 import type { ProviderId } from "../../ai/providers/provider-catalog.js";
+import { resolvePlatformConfigNumber } from "../../system-config/platform-config.runtime.js";
 import { resolveLlmTimeoutMs } from "../utils/mdd-llm-timeout.util.js";
 import { ChainedFallbackChatModel } from "./chained-fallback-chat-model.js";
 import { OpenRouterFallbackChatModel } from "./openrouter-fallback-chat-model.js";
@@ -37,7 +38,6 @@ import { OpenRouterFallbackChatModel } from "./openrouter-fallback-chat-model.js
  *   clase devolvía `providerId: "openai"` y el coste caía a 0 USD.
  */
 
-/** @internal */ const LLM_TIMEOUT_MS = resolveLlmTimeoutMs();
 
 function chatModelChain(runtime: UserLLMRuntime): string[] {
   const chain = [runtime.chatModel, ...(runtime.chatModelFallbacks ?? [])];
@@ -114,19 +114,26 @@ export function resolveMddArchitectScopeMaxTokens(scope: MddArchitectScopeToken)
 /** Nodos del pipeline MDD v2 con tope de salida propio. */
 export type MddV2NodeToken = "clarifier" | "architect" | "auditor";
 
-/** Topes de tokens de salida por nodo v2: el clarifier solo decide alcance; el arquitecto emite el grafo completo. */
+/** Topes de tokens de salida por defecto por nodo v2 (configurables vía Ajustes → Sistema). */
 export const MDD_V2_NODE_MAX_TOKENS: Record<MddV2NodeToken, number> = {
-  clarifier: 4_096,
+  clarifier: 8_192,
   architect: 65_536,
   auditor: 16_384,
+};
+
+const MDD_V2_NODE_MAX_TOKENS_CONFIG_KEY: Record<MddV2NodeToken, string> = {
+  clarifier: "langgraph_mdd_v2_clarifier_max_tokens",
+  architect: "langgraph_mdd_v2_architect_max_tokens",
+  auditor: "langgraph_mdd_v2_auditor_max_tokens",
 };
 
 /** Temperatura baja de los nodos v2 (salida JSON estructural reproducible), igual que los nodos estructurales v1. */
 export const MDD_V2_TEMPERATURE = 0.2;
 
-/** Tope efectivo del nodo v2: su tope propio acotado por el perfil `langgraph` y `llmMaxTokens()`. */
+/** Tope efectivo del nodo v2: valor en Ajustes → Sistema / env / default acotado por el perfil `langgraph` y `llmMaxTokens()`. */
 export function resolveMddV2NodeMaxTokens(node: MddV2NodeToken): number {
-  return Math.min(MDD_V2_NODE_MAX_TOKENS[node], resolveLlmMaxTokensForPurpose("langgraph"));
+  const configured = resolvePlatformConfigNumber(MDD_V2_NODE_MAX_TOKENS_CONFIG_KEY[node]);
+  return Math.min(configured, resolveLlmMaxTokensForPurpose("langgraph"));
 }
 
 function buildChatOpenAI(
@@ -144,7 +151,7 @@ function buildChatOpenAI(
     model,
     temperature: resolveLangChainChatTemperature(temperatureOverride),
     maxTokens: maxTokens ?? resolveLlmMaxTokensForPurpose("langgraph"),
-    timeout: LLM_TIMEOUT_MS,
+    timeout: resolveLlmTimeoutMs(),
     openAIApiKey: runtime.apiKey,
     configuration: { baseURL: runtime.baseURL },
   });
@@ -165,7 +172,7 @@ function buildLangChainChat(
         apiKey: runtime.apiKey,
         temperature,
         maxTokens: outputCap,
-        clientOptions: { timeout: LLM_TIMEOUT_MS },
+        clientOptions: { timeout: resolveLlmTimeoutMs() },
       });
     case "gemini":
       return new ChatGoogleGenerativeAI({
@@ -272,6 +279,10 @@ export function createMddV2NodeLlms(
   runtime: UserLLMRuntime,
   auditorRuntime: UserLLMRuntime,
   build: typeof createDbgaLLMFromRuntime = createDbgaLLMFromRuntime,
+  nodeRuntimes?: {
+    clarifierRuntime?: UserLLMRuntime;
+    architectRuntime?: UserLLMRuntime;
+  },
 ): MddV2NodeLlms {
   const opts = (node: MddV2NodeToken, purpose?: LlmOutputTokenPurpose): CreateDbgaLLMOptions => ({
     temperature: MDD_V2_TEMPERATURE,
@@ -279,8 +290,8 @@ export function createMddV2NodeLlms(
     ...(purpose ? { outputTokenPurpose: purpose } : {}),
   });
   return {
-    clarifierLlm: build(runtime, opts("clarifier")),
-    architectLlm: build(runtime, opts("architect")),
+    clarifierLlm: build(nodeRuntimes?.clarifierRuntime ?? runtime, opts("clarifier")),
+    architectLlm: build(nodeRuntimes?.architectRuntime ?? runtime, opts("architect")),
     auditorLlm: build(auditorRuntime, opts("auditor", "auditor")),
   };
 }

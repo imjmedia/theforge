@@ -9,6 +9,8 @@ export interface UserProviderFormState {
   chatModel: string;
   chatModelFallbacks: string;
   auditorChatModel: string;
+  clarifierChatModel: string;
+  architectChatModel: string;
   highComplexityChatModel: string;
   embeddingModel: string;
   sttModel: string;
@@ -47,6 +49,8 @@ export function configFormFromInstance(
     chatModel: inst.chatModel,
     chatModelFallbacks: inst.chatModelFallbacks?.join(", ") ?? "",
     auditorChatModel: inst.auditorChatModel ?? "",
+    clarifierChatModel: inst.clarifierChatModel ?? "",
+    architectChatModel: inst.architectChatModel ?? "",
     highComplexityChatModel: inst.highComplexityChatModel ?? "",
     embeddingModel: inst.embeddingModel ?? "",
     sttModel: inst.sttModel ?? "",
@@ -66,6 +70,8 @@ export function configFormFromUserConfig(
     chatModel: cfg.chatModel || catalog.defaultChatModel,
     chatModelFallbacks: cfg.chatModelFallbacks?.join(", ") ?? "",
     auditorChatModel: "",
+    clarifierChatModel: "",
+    architectChatModel: "",
     highComplexityChatModel: "",
     embeddingModel: cfg.embeddingModel ?? catalog.defaultEmbeddingModel ?? "",
     sttModel: cfg.sttModel ?? catalog.defaultSttModel ?? "",
@@ -85,6 +91,8 @@ export function createEmptyUserProviderForm(
     chatModel: catalog.defaultChatModel,
     chatModelFallbacks: "",
     auditorChatModel: "",
+    clarifierChatModel: "",
+    architectChatModel: "",
     highComplexityChatModel: "",
     embeddingModel: catalog.defaultEmbeddingModel ?? "",
     sttModel: catalog.defaultSttModel ?? "",
@@ -102,6 +110,8 @@ export type UserProviderFormFields =
   | "chatModel"
   | "chatModelFallbacks"
   | "auditorChatModel"
+  | "clarifierChatModel"
+  | "architectChatModel"
   | "highComplexityChatModel"
   | "embeddingModel"
   | "sttModel"
@@ -181,25 +191,24 @@ export function validateUserProviderForm(args: {
     }
   }
 
-  if (form.auditorChatModel.trim() && form.auditorChatModel.trim().length < 2) {
-    errors.auditorChatModel = "Indica un modelo auditor/planner válido";
-  } else   if (
-    form.auditorChatModel.trim() &&
-    form.auditorChatModel.trim() === form.chatModel.trim()
-  ) {
-    errors.auditorChatModel =
-      "Si es el mismo que el de chat, déjalo vacío (se usará el modelo de chat)";
-  }
+  const validateOptionalAgentModel = (
+    field: "auditorChatModel" | "clarifierChatModel" | "architectChatModel" | "highComplexityChatModel",
+    invalidMsg: string,
+  ) => {
+    const val = form[field].trim();
+    if (!val) return;
+    if (val.length < 2) {
+      errors[field] = invalidMsg;
+    } else if (val === form.chatModel.trim()) {
+      errors[field] =
+        "Si es el mismo que el de chat, déjalo vacío (se usará el modelo de chat)";
+    }
+  };
 
-  if (form.highComplexityChatModel.trim() && form.highComplexityChatModel.trim().length < 2) {
-    errors.highComplexityChatModel = "Indica un modelo top válido para MDD HIGH";
-  } else if (
-    form.highComplexityChatModel.trim() &&
-    form.highComplexityChatModel.trim() === form.chatModel.trim()
-  ) {
-    errors.highComplexityChatModel =
-      "Si es el mismo que el de chat, déjalo vacío (se usará el modelo de chat)";
-  }
+  validateOptionalAgentModel("auditorChatModel", "Indica un modelo auditor/planner válido");
+  validateOptionalAgentModel("clarifierChatModel", "Indica un modelo clarificador válido");
+  validateOptionalAgentModel("architectChatModel", "Indica un modelo arquitecto válido");
+  validateOptionalAgentModel("highComplexityChatModel", "Indica un modelo top válido para MDD HIGH");
 
   if (catalog.supportsEmbeddings && form.embeddingModel.trim()) {
     if (form.embeddingModel.trim().length < 2) {

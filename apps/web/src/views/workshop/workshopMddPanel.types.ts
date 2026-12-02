@@ -16,6 +16,8 @@ export interface WorkshopMddPanelProps {
   loadingReason: string | null;
   notice: string | null;
   isLegacyProject: boolean;
+  /** True cuando el proyecto usa motor V2 compilado (no LEGACY): oculta botones V1 de formato/sección §5. */
+  isV2Compiled?: boolean;
   isStage1Legacy: boolean;
   legacyMddNeedsCodebaseDoc: boolean;
   legacyHandoffGatePending: boolean;

@@ -4,6 +4,24 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+## [v2.2.0] — 2026-12-02
+
+### Added — Configuración por agente MDD v2 y presupuestos dinámicos en Ajustes
+
+- **Modelos por agente V2 en instancias de proveedor (`ProviderInstance`):** añadidos `clarifierChatModel` y `architectChatModel` en Prisma (`packages/database/migrations/20261202125000_provider_v2_agent_chat_models/`), `ProviderInstancesService`, `UserProvidersService` (`resolveClarifierRuntime`, `resolveArchitectRuntime`), `AIFactory` y `createMddV2NodeLlms`.
+- **UI de Ajustes → Proveedores de IA:** añadidos campos opcionales **Modelo clarificador MDD v2** y **Modelo arquitecto MDD v2** en `ProviderConfigFormFields` / `ProviderInstanceModal`, badges de overrides en `ProviderInstanceCard` y visibilidad en el popover `ChatProviderInfoButton` del chat.
+- **Presupuestos y topes `max_tokens` MDD v2 en Ajustes → Sistema (`AppConfig`):** añadidas las llaves `langgraph_llm_timeout_ms`, `langgraph_mdd_v2_clarifier_budget_ms`, `langgraph_mdd_v2_architect_budget_ms` (default subido a `600000` ms / `300s` primer intento), `langgraph_mdd_v2_auditor_budget_ms`, `langgraph_mdd_v2_clarifier_max_tokens` (subido de `4096` a `8192`), `langgraph_mdd_v2_architect_max_tokens` y `langgraph_mdd_v2_auditor_max_tokens` en `packages/shared-types/src/system-config.ts`, conectadas en `mdd-llm-timeout.util.ts` y `create-dbga-llm.ts`.
+
+### Changed — Limpieza UX/UI de flujos V1 en proyectos V2
+
+- En proyectos V2 compilados (`specEngineVersion === "V2" && !isLegacyProject`), se ocultan los botones V1 de **Re-aplicar formato** y **Regenerar §5 (pipeline)** en `WorkshopMddPanel`, las acciones **Regenerar §N** / formato en `WorkshopAuditModal` y el bloque de conformidad V1 (`Opinión IA adicional`, `Modelo §3`, `Regenerar Blueprint (gaps §3)`) en `WorkshopMetricsColumnInner`.
+- Etiquetadas explícitamente con `(V1)` las llaves V1/legacy en `system-config.ts` (`agent_evaluator_legacy`, `mdd_proposed_component_diagram`, `debug_mdd_section3`) y `highComplexityChatModel` en el modal y popover de proveedor.
+
+### Fixed — Alineación de Semáforo V2 entre `StageSemaphoreSyncService` y `EstimationService`
+
+- `buildSemaphoreInputsFromLoaded` (`semaphore-inputs.factory.ts`) ahora evalúa `stage.systemSpecGraph` directamente con `evaluateSystemSpecSemaphore(spec, { profile, source, hasTasks })` y un `inputsHash` determinista basado en `{ systemSpecGraph, profile, hasTasks }`.
+- `StageSemaphoreSyncService.syncFromPersisted` delega siempre en `buildSemaphoreInputs` y `EstimationService.calculateLiveMetricsForProject` selecciona `systemSpecGraph`, eliminando falsos `persistedStale: true` y `derivativesState: "none"` en proyectos V2.
+
 ## [v2.1.2] — 2026-12-01
 
 ### Fixed — Evitar truncamiento (`length`) en `SpecMigrationAutoGraph` para proyectos grandes

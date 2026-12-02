@@ -1,10 +1,16 @@
+import { createHash } from "node:crypto";
 import { ComplexityLevel, type Project, type Stage } from "@theforge/database";
 import type { PrismaService } from "../../../prisma/prisma.service.js";
 import {
+  buildPlanningDocumentsFromSystemSpec,
+  computeSystemSpecQuality,
   derivativesState,
   evaluateMddSemaphore,
+  evaluateSystemSpecSemaphore,
   isDesignFirst,
   isLegacy,
+  systemSpecGraphSchema,
+  validateSystemSpecGraph,
   type MddSemaphoreEvaluateInput,
   type MddSemaphoreVerdict,
   type PlanningDocuments,
@@ -54,7 +60,7 @@ export type BuildSemaphoreInputsParams = {
     | "architectureGraph"
     | "architectureGraphSourceHash"
     | "shortTermContext"
-  > | null;
+  > & { systemSpecGraph?: unknown } | null;
   project?: Pick<
     Project,
     | "complexity"
@@ -160,6 +166,58 @@ export function buildSemaphoreInputsFromLoaded(
       };
 
   if (mdd) deliverableSource.mddContent = mdd;
+
+  const parsedSystemSpec =
+    params.stage?.systemSpecGraph != null
+      ? systemSpecGraphSchema.safeParse(params.stage.systemSpecGraph)
+      : null;
+  if (parsedSystemSpec?.success) {
+    const spec = parsedSystemSpec.data;
+    const hasTasks = Boolean(
+      (deliverableSource.tasksContent ?? params.documents?.tasksContent ?? "").trim().length > 0,
+    );
+    const verdict = evaluateSystemSpecSemaphore(spec, {
+      profile,
+      source: params.source,
+      hasTasks,
+    });
+    const validation = validateSystemSpecGraph(spec);
+    const mddQuality = computeSystemSpecQuality(spec);
+    const documents = buildPlanningDocumentsFromSystemSpec(spec, { hasTasks });
+    const hasSpec =
+      spec.entities.length > 0 || spec.endpoints.length > 0 || spec.scope.inScope.length > 0;
+    const specPassesGate = validation.ok && mddQuality >= 90;
+    const evaluateInput: MddSemaphoreEvaluateInput = {
+      profile,
+      source: params.source,
+      documents,
+      mddQuality,
+      consistencyScore: null,
+      derivatives: hasTasks ? { tasksContent: documents.tasksContent } : {},
+      deliveryGateBlockers: validation.ok ? [] : validation.errors,
+      deliverablesGate: {
+        hasSpec,
+        hasBootstrap: false,
+        legacyHasDoc: hasSpec && specPassesGate,
+        designFirstGateOk: specPassesGate,
+      },
+    };
+    const inputsHash = createHash("sha256")
+      .update(JSON.stringify({ systemSpecGraph: spec, profile, hasTasks }))
+      .digest("hex");
+    return {
+      evaluateInput,
+      verdict,
+      deliverableSource,
+      deliveryGateResult: {
+        ok: verdict.deliverablesGate.allowed,
+        score: mddQuality,
+        blockers: verdict.deliverablesGate.reasons,
+        warnings: [],
+      },
+      inputsHash,
+    };
+  }
 
   const planningDocs = mapToPlanningDocuments(mdd, params.documents, deliverableSource);
   const consistency = computeCrossDocumentConsistency({
@@ -331,6 +389,7 @@ const STAGE_SELECT = {
   architectureGraph: true,
   architectureGraphSourceHash: true,
   shortTermContext: true,
+  systemSpecGraph: true,
 } as const;
 
 /** Carga proyecto y etapa una vez y delega en `buildSemaphoreInputsFromLoaded`. */

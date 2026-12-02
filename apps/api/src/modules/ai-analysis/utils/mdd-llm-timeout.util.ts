@@ -1,6 +1,8 @@
-/** Timeout único para SDK LangChain e `invokeLlmWithRetry` (env `LANGGRAPH_LLM_TIMEOUT_MS`). */
+import { resolvePlatformConfigNumber } from "../../system-config/platform-config.runtime.js";
+
+/** Timeout único para SDK LangChain e `invokeLlmWithRetry` (Ajustes → Sistema o env `LANGGRAPH_LLM_TIMEOUT_MS`). */
 export function resolveLlmTimeoutMs(): number {
-  return readPositiveIntEnv("LANGGRAPH_LLM_TIMEOUT_MS", 120_000);
+  return resolvePlatformConfigNumber("langgraph_llm_timeout_ms");
 }
 
 /**
@@ -65,17 +67,17 @@ export function resolveMddCrossConsistencyBudgetMs(): number {
 
 /** Presupuesto wall-clock total del Clarifier v2 (reparación incluida). Si se agota se continúa con el brief tal cual. */
 export function resolveMddV2ClarifierBudgetMs(): number {
-  return readPositiveIntEnv("LANGGRAPH_MDD_V2_CLARIFIER_BUDGET_MS", 150_000);
+  return resolvePlatformConfigNumber("langgraph_mdd_v2_clarifier_budget_ms");
 }
 
 /** Presupuesto wall-clock total del Arquitecto estructurado v2 (intento, reparación e integridad referencial). */
 export function resolveMddV2ArchitectBudgetMs(): number {
-  return readPositiveIntEnv("LANGGRAPH_MDD_V2_ARCHITECT_BUDGET_MS", 300_000);
+  return resolvePlatformConfigNumber("langgraph_mdd_v2_architect_budget_ms");
 }
 
 /** Presupuesto wall-clock total del Auditor de dominio v2 (reparación incluida). Si se agota el pipeline sigue sin auditoría. */
 export function resolveMddV2AuditorBudgetMs(): number {
-  return readPositiveIntEnv("LANGGRAPH_MDD_V2_AUDITOR_BUDGET_MS", 180_000);
+  return resolvePlatformConfigNumber("langgraph_mdd_v2_auditor_budget_ms");
 }
 
 /** Presupuesto wall-clock total de la llamada LLM del «lift asistido» V1 → V2 (reparación incluida). */

@@ -118,12 +118,19 @@ export function resolveVisionModelForRuntime(params: {
   );
 }
 
+function normalizeOptionalModelOverride(raw: string | null | undefined): string | null {
+  if (raw === null || raw === undefined) return null;
+  return raw.trim() || null;
+}
+
 export function buildModelFields(
   provider: ProviderId,
   dto: {
     chatModel?: string;
     chatModelFallbacks?: string[];
     auditorChatModel?: string | null;
+    clarifierChatModel?: string | null;
+    architectChatModel?: string | null;
     highComplexityChatModel?: string | null;
     embeddingModel?: string | null;
     embeddingDimension?: number | null;
@@ -161,17 +168,10 @@ export function buildModelFields(
   if (visionModel && !catalog.supportsVision) {
     throw new BadRequestException(`El proveedor «${provider}» no soporta visión (imágenes)`);
   }
-  const auditorRaw = dto.auditorChatModel;
-  const auditorChatModel =
-    auditorRaw === null || auditorRaw === undefined
-      ? null
-      : auditorRaw.trim() || null;
-
-  const highComplexityRaw = dto.highComplexityChatModel;
-  const highComplexityChatModel =
-    highComplexityRaw === null || highComplexityRaw === undefined
-      ? null
-      : highComplexityRaw.trim() || null;
+  const auditorChatModel = normalizeOptionalModelOverride(dto.auditorChatModel);
+  const clarifierChatModel = normalizeOptionalModelOverride(dto.clarifierChatModel);
+  const architectChatModel = normalizeOptionalModelOverride(dto.architectChatModel);
+  const highComplexityChatModel = normalizeOptionalModelOverride(dto.highComplexityChatModel);
 
   let imageModel: string | null | undefined;
   if (dto.imageModel === undefined) {
@@ -186,6 +186,8 @@ export function buildModelFields(
     chatModel,
     chatModelFallbacks,
     auditorChatModel,
+    clarifierChatModel,
+    architectChatModel,
     highComplexityChatModel,
     embeddingModel,
     embeddingDimension,

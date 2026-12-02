@@ -29,6 +29,8 @@ export type WorkshopAuditModalProps = {
   activeStageId: string | null;
   effectiveMddTrimmed: string;
   canRegenerateMddSection: boolean;
+  /** True cuando el proyecto usa motor V2 compilado (no LEGACY): oculta botones V1 de regenerar §N y formato. */
+  isV2Compiled?: boolean;
   mddSectionRegenDisabledReason: string;
   onRegenerateMddSection: (section: number) => void | Promise<void>;
   onReapplyMddFormat: () => void | Promise<void>;

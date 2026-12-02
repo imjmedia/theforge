@@ -101,6 +101,8 @@ export function ProviderInstanceModal({
     chatModel: "",
     chatModelFallbacks: "",
     auditorChatModel: "",
+    clarifierChatModel: "",
+    architectChatModel: "",
     highComplexityChatModel: "",
     embeddingModel: "",
     sttModel: "",
@@ -216,6 +218,8 @@ export function ProviderInstanceModal({
         chatModel: true,
         chatModelFallbacks: true,
         auditorChatModel: true,
+        clarifierChatModel: true,
+        architectChatModel: true,
         highComplexityChatModel: true,
         embeddingModel: true,
         sttModel: true,
@@ -292,6 +296,8 @@ export function ProviderInstanceModal({
         chatModel: configForm.chatModel.trim(),
         chatModelFallbacks: parseFallbacks(configForm.chatModelFallbacks),
         auditorChatModel: configForm.auditorChatModel.trim() || null,
+        clarifierChatModel: configForm.clarifierChatModel.trim() || null,
+        architectChatModel: configForm.architectChatModel.trim() || null,
         highComplexityChatModel: configForm.highComplexityChatModel.trim() || null,
         embeddingModel: activeCatalog.supportsEmbeddings
           ? configForm.embeddingModel.trim() || null

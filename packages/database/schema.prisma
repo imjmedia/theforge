@@ -86,7 +86,11 @@ model ProviderInstance {
   chatModelFallbacks     String[] @default([])
   /// Modelo solo para el agente Auditor MDD en esta instancia; vacío = mismo que chatModel.
   auditorChatModel       String?
-  /// Modelo top para §3 / pipeline MDD HIGH (SQL+ER+metadata); vacío = mismo que chatModel.
+  /// Modelo para el agente Clarificador MDD v2 en esta instancia; vacío = mismo que chatModel.
+  clarifierChatModel     String?
+  /// Modelo para el agente Arquitecto MDD v2 en esta instancia; vacío = mismo que chatModel.
+  architectChatModel     String?
+  /// Modelo top para §3 / pipeline MDD HIGH v1 (SQL+ER+metadata); vacío = mismo que chatModel.
   highComplexityChatModel String?
   embeddingModel         String?
   embeddingDimension     Int?

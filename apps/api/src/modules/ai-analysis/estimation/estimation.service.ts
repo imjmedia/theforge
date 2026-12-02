@@ -665,6 +665,7 @@ export class EstimationService {
       designSpec: unknown;
       architectureGraph: unknown;
       architectureGraphSourceHash: string | null;
+      systemSpecGraph: unknown;
     } | null = null;
     const sid = stageId?.trim();
     if (sid) {
@@ -675,6 +676,7 @@ export class EstimationService {
           designSpec: true,
           architectureGraph: true,
           architectureGraphSourceHash: true,
+          systemSpecGraph: true,
         },
       });
       if (stageRow) {

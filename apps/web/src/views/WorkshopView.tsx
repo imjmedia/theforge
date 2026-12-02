@@ -2210,6 +2210,7 @@ export default function WorkshopView({
   const workshopModalsProps = useWorkshopModalsProps({
     projectId,
     isLegacyProject,
+    specEngineVersion: project?.specEngineVersion,
     onOpenSettings,
     workshopStagesList,
     activeStageId,

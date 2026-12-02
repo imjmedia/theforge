@@ -35,6 +35,7 @@ export function WorkshopMddPanel({
   loadingReason,
   notice,
   isLegacyProject,
+  isV2Compiled = false,
   isStage1Legacy,
   legacyMddNeedsCodebaseDoc,
   legacyHandoffGatePending,
@@ -174,7 +175,7 @@ export function WorkshopMddPanel({
                                 </>
                               )}
                             </WorkshopMddActionButton>
-                            {effectiveMddTrimmed.length > 0 && (
+                            {effectiveMddTrimmed.length > 0 && !isV2Compiled && (
                               <WorkshopPanelButton
                                 tone="secondary"
                                 onClick={() => void onReapplyMddFormat()}
@@ -190,7 +191,7 @@ export function WorkshopMddPanel({
                                 {mddReapplyingFormat ? "Aplicando formato…" : "Re-aplicar formato"}
                               </WorkshopPanelButton>
                             )}
-                            {effectiveMddTrimmed.length > 0 && (
+                            {effectiveMddTrimmed.length > 0 && !isV2Compiled && (
                               <WorkshopPanelButton
                                 tone="secondary"
                                 onClick={() => void onRegenerateMddSection5Pipeline()}
