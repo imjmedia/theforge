@@ -4,6 +4,14 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+## [v2.1.1] — 2026-12-01
+
+### Changed — Migración automática V1 → V2 para proyectos incompletos y sin grafo (PAG)
+
+- **Proyectos sin MDD (solo DBGA, Benchmark y/o BRD):** `NO_MDD` deja de ser un bloqueo en `evaluateMigrationBlockers`; `SpecEngineMigrationService.runJob` realiza un **cambio directo al motor V2 (0 tokens, sin llamadas LLM)** conservando todos los documentos previos intactos.
+- **Proyectos con MDD pero sin grafo (`PAG` faltante o inválido):** `PAG_MISSING` deja de ser bloqueo; `SpecMigrationService.buildSpec` ejecuta automáticamente `runFullSpecFromMdd` para sintetizar el `SystemSpecGraph` completo (y su `architectureGraph` derivado) desde el MDD/BRD + ADRs durante la migración.
+- **UI (`BulkMigrateEngineDialog`):** cada proyecto elegible muestra su estrategia automática (`Cambio directo · 0 tok`, `Auto-genera grafo` o `Lift asistido`). Solo quedan bloqueados proyectos `LEGACY`, archivados, ya en `V2` o con una migración activa.
+
 ## [v2.1.0] — 2026-12-01
 
 ### Added — Migración automática V1 → V2 desde la UI (uno a uno o en bloque)

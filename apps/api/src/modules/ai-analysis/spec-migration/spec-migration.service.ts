@@ -23,6 +23,7 @@ import {
   pagToSeedSpec,
   projectArchitectureGraphSchema,
   specLiftSchema,
+  systemSpecGraphSchema,
   validateProjectArchitectureGraph,
   validateSystemSpecGraph,
   type ProjectArchitectureGraph,
@@ -326,8 +327,9 @@ export class SpecMigrationService {
     });
     if (!stage) throw new SpecMigrationBlockedError("STAGE_NOT_FOUND", stageId);
 
-    // Gate determinista: sin PAG válido no hay lift (nunca se degrada a 100 % LLM).
-    const pag = this.parsePag(stage.architectureGraph);
+    // Si existe PAG válido, usamos siembra congelada (lift acotado); si falta o está dañado,
+    // sintetizamos el SystemSpecGraph completo (y su PAG derivado) automáticamente desde MDD/BRD.
+    const pag = this.tryParsePag(stage.architectureGraph);
     const adrRows = await this.prisma.episodicMemory.findMany({
       where: { stageId, kind: "ARCHITECTURE_DECISION" },
       orderBy: { createdAt: "desc" },
@@ -336,9 +338,26 @@ export class SpecMigrationService {
     });
     throwIfAborted(signal, "SpecMigration");
 
+    const adrs = episodicRowsToAdrs(adrRows);
+    const projectName = project.name?.trim() || pag?.projectName || "Proyecto";
+
+    if (!pag) {
+      return (await runWithTokenUsageContext(
+        {
+          projectId,
+          stageId,
+          documentField: "specContent",
+          context: "initial",
+          node: "spec_lift",
+          capability: SPEC_MIGRATION_CAPABILITY,
+        },
+        () => this.runFullSpecFromMdd({ ...input, userId: project.userId, projectName, adrs, stage }),
+      )) as SpecMigrationBuildResult;
+    }
+
     const seed = pagToSeedSpec(pag, {
-      projectName: project.name?.trim() || pag.projectName,
-      adrs: episodicRowsToAdrs(adrRows),
+      projectName,
+      adrs,
     });
 
     return (await runWithTokenUsageContext(
@@ -393,25 +412,115 @@ export class SpecMigrationService {
     });
   }
 
-  /** Valida el PAG persistido; cualquier carencia o inconsistencia bloquea la migración. */
-  private parsePag(raw: unknown): ProjectArchitectureGraph {
-    if (raw == null) throw new SpecMigrationBlockedError("PAG_MISSING", "la etapa no tiene architectureGraph.");
+  /** Valida el PAG persistido; devuelve `null` si falta o es inválido para activar generación automática. */
+  private tryParsePag(raw: unknown): ProjectArchitectureGraph | null {
+    if (raw == null) return null;
     const parsed = projectArchitectureGraphSchema.safeParse(raw);
-    if (!parsed.success) {
-      const first = parsed.error.issues[0];
-      throw new SpecMigrationBlockedError(
-        "PAG_MISSING",
-        `el architectureGraph no cumple el esquema (${first?.path.join(".") || "raíz"}: ${first?.message ?? "inválido"}).`,
-      );
-    }
+    if (!parsed.success) return null;
     const validation = validateProjectArchitectureGraph(parsed.data);
-    if (!validation.ok) {
-      throw new SpecMigrationBlockedError(
-        "PAG_MISSING",
-        `el architectureGraph tiene errores de integridad: ${validation.errors.slice(0, 3).join("; ")}.`,
-      );
-    }
+    if (!validation.ok) return null;
     return parsed.data;
+  }
+
+  /**
+   * Síntesis automática de `SystemSpecGraph` (y PAG derivado) cuando la etapa V1 tiene MDD pero
+   * no cuenta con `architectureGraph` válido.
+   */
+  private async runFullSpecFromMdd(args: {
+    projectId: string;
+    stageId: string;
+    signal?: AbortSignal;
+    userId: string;
+    projectName: string;
+    adrs: SystemSpecAdr[];
+    stage: { mddContent: string | null; brdContent: string | null };
+  }): Promise<SpecMigrationBuildResult> {
+    const { signal, userId, projectName, adrs, stage } = args;
+    const tally = new TokenTally();
+    const overrides = this.invokeOverrides();
+    const liftLlm = tally.wrap(await this.createLiftLlm(userId));
+    throwIfAborted(signal, "SpecMigration");
+
+    const liftBudgetMs = this.liftBudgetMs();
+    const brd = stage.brdContent?.trim();
+    const mddRaw = (stage.mddContent ?? "").trim();
+    const mdd = mddRaw.length > SPEC_LIFT_MDD_MAX_CHARS ? `${mddRaw.slice(0, SPEC_LIFT_MDD_MAX_CHARS)}\n…[MDD recortado]` : mddRaw;
+
+    const systemPrompt = [
+      "Eres el arquitecto estructurado de The Forge v2.",
+      "Tu tarea es migrar un proyecto V1 que tiene MDD/BRD pero no tiene grafo de arquitectura (PAG), generando un objeto JSON válido que cumpla estrictamente `systemSpecGraphSchema`.",
+      "Extrae fielmente stack, scope, actors, entities (con fields y constraints), endpoints, services, screens, invariants, security (rbacMatrix), infra y adrs desde el MDD y BRD sin inventar requisitos fuera del documento.",
+      "Devuelve ÚNICAMENTE un objeto JSON válido sin texto adicional.",
+    ].join("\n");
+
+    const human = [
+      `## Proyecto\n${projectName}`,
+      brd ? `## BRD\n${brd.length > BRD_MAX_CHARS ? `${brd.slice(0, BRD_MAX_CHARS)}\n…[BRD recortado]` : brd}` : "",
+      `## MDD V1\n${mdd || "(Sin MDD V1.)"}`,
+      adrs.length > 0 ? `## ADRs existentes\n\`\`\`json\n${JSON.stringify(adrs)}\n\`\`\`` : "",
+      "## Esquema JSON requerido (`SystemSpecGraph`)\n```json\n" +
+        JSON.stringify(zodToCompactJsonSchema(systemSpecGraphSchema)) +
+        "\n```",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+
+    const extractJson = (text: string): string | null => {
+      const json = defaultExtractJson(text);
+      if (!json) return null;
+      try {
+        const normalized = normalizeSystemSpecDraft(JSON.parse(json) as unknown, {
+          projectName,
+        });
+        return JSON.stringify(normalized);
+      } catch {
+        return json;
+      }
+    };
+
+    const res = await invokeLlmStructured<SystemSpecGraph>({
+      ...overrides,
+      llm: liftLlm,
+      messages: [new SystemMessage(systemPrompt), new HumanMessage(human)],
+      schema: systemSpecGraphSchema as unknown as z.ZodType<SystemSpecGraph>,
+      extractJson,
+      tag: "SpecMigrationAutoGraph",
+      repairAttempts: 1,
+      deadlineMs: liftBudgetMs,
+      hardTimeoutMs: liftBudgetMs,
+      timeoutMs: liftBudgetMs,
+      disableStreaming: true,
+      ...(signal ? { signal } : {}),
+    });
+    if (!res.ok) {
+      if (res.reason === "aborted") throw createLlmAbortError("SpecMigrationAutoGraph");
+      throw new SpecMigrationLiftError(res.reason, res.lastError);
+    }
+
+    const spec: SystemSpecGraph = {
+      ...res.value,
+      projectName: res.value.projectName?.trim() || projectName,
+      adrs: res.value.adrs?.length ? res.value.adrs : adrs,
+    };
+
+    const warnings: string[] = [
+      "Etapa sin grafo (PAG) previo: SystemSpecGraph y PAG generados automáticamente desde el MDD/BRD.",
+    ];
+
+    const validation = this.validateSpec(spec);
+    if (!validation.ok) throw new SpecMigrationInvalidError(validation.errors);
+    warnings.push(...validation.warnings);
+
+    const bundle = compileSystemSpecBundle(spec);
+    warnings.push(...(await this.runAuditor(userId, spec, tally, signal, overrides)));
+
+    return {
+      spec,
+      mddContent: bundle.mdd7Sections,
+      specContent: bundle.specMd,
+      warnings,
+      tokenUsage: { promptTokens: tally.promptTokens, completionTokens: tally.completionTokens },
+    };
   }
 
   private async runLift(args: {

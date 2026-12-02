@@ -367,8 +367,12 @@ export class SpecEngineMigrationService {
       await this.takeSnapshots(migrationId, project, stages);
       await this.report(migrationId, "snapshot", 8, ctx);
 
-      // Fase 2: lift por etapa con MDD.
+      // Fase 2: lift por etapa con MDD (si no hay etapas con MDD, cambio directo a V2 sin LLM).
       const lifts: StageLift[] = [];
+      if (stages.length === 0) {
+        warnings.push("Cambio directo a V2 sin MDD (0 tokens): BRD/DBGA/Benchmark conservados intactos.");
+        await this.saveWarnings(migrationId, warnings);
+      }
       for (const [index, stage] of stages.entries()) {
         await this.checkpoint(migrationId, ctx.signal);
         const progress = 10 + Math.round((70 * index) / stages.length);
@@ -767,6 +771,7 @@ export class SpecEngineMigrationService {
         } as Prisma.InputJsonValue,
       },
     });
+    if (stages.length === 0) return;
     await this.prisma.specEngineMigrationStageSnapshot.createMany({
       data: stages.map((stage) => ({
         migrationId,

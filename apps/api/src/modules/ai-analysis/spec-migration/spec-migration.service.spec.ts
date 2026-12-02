@@ -152,26 +152,35 @@ describe("SpecMigrationService.buildSpec", () => {
     assert.deepEqual(writes, [], "no escribe en BD");
   });
 
-  it("PAG faltante → SpecMigrationBlockedError(PAG_MISSING) sin llamar al LLM", async () => {
+  it("PAG faltante o inválido → sintetiza automáticamente el SystemSpecGraph completo desde MDD/BRD", async () => {
+    const fullSpec = {
+      projectName: "Tienda",
+      stack: { language: "TypeScript", framework: "NestJS", database: "PostgreSQL", orm: "prisma", packageManager: "pnpm", packages: [] },
+      scope: { inScope: ["Pedidos"], outOfScope: [], actors: [{ name: "Cliente", description: "Comprador final" }] },
+      entities: [
+        {
+          name: "Order",
+          tableName: "orders",
+          fields: [{ name: "id", type: "uuid", required: true, constraints: { primaryKey: true, unique: true, required: true } }],
+        },
+      ],
+      endpoints: [
+        { method: "GET", path: "/api/orders", targetEntity: "Order", authRequired: true, rolesAllowed: ["USER"], summary: "Listar pedidos" },
+      ],
+      services: [{ name: "OrderService", layer: "backend_module", dependencies: [] }],
+      screens: [],
+      invariants: [],
+      security: { rbacMatrix: [] },
+      infra: { envVars: [], services: [] },
+      adrs: [],
+    };
     const { prisma } = fakePrisma({ architectureGraph: null });
-    const { service, calls } = makeService(prisma, route(goodLift));
-    await assert.rejects(
-      () => service.buildSpec({ projectId: "p1", stageId: "s1" }),
-      (e: unknown) => e instanceof SpecMigrationBlockedError && e.code === "PAG_MISSING",
-    );
-    assert.equal(calls.length, 0);
-  });
-
-  it("PAG que no valida (FK a entidad inexistente) → bloqueado, no degrada a lift LLM", async () => {
-    const bad = structuredClone(pag);
-    (bad.entities[0]!.fields[1]!.constraints as unknown[]) = [{ type: "foreign_key", reference: { entity: "Ghost", field: "id" } }];
-    const { prisma } = fakePrisma({ architectureGraph: bad });
-    const { service, calls } = makeService(prisma, route(goodLift));
-    await assert.rejects(
-      () => service.buildSpec({ projectId: "p1", stageId: "s1" }),
-      (e: unknown) => e instanceof SpecMigrationBlockedError && e.code === "PAG_MISSING",
-    );
-    assert.equal(calls.length, 0);
+    const { service, calls } = makeService(prisma, route(fullSpec));
+    const res = await service.buildSpec({ projectId: "p1", stageId: "s1" });
+    assert.equal(res.spec.projectName, "Tienda");
+    assert.equal(res.spec.entities.length, 1);
+    assert.ok(res.warnings.some((w) => /generados automáticamente/i.test(w)));
+    assert.deepEqual(calls.map((c) => c.kind), ["lift", "auditor"]);
   });
 
   it("etapa o proyecto inexistentes → bloqueado", async () => {

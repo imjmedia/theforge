@@ -136,6 +136,10 @@ LEGACY y V1 conservan el comportamiento previo.
 Desde el **Panel de proyectos** (`DashboardPanelHeader`), cuando existan proyectos `V1` migrables aparece el botón **«Migrar a V2 (N)»**, que abre el modal `BulkMigrateEngineDialog`:
 
 1. Al abrirse ejecuta automáticamente una vista previa (`POST /projects/spec-engine/migrate-bulk` con `dryRun: true`) sin invocar LLM.
-2. Muestra la lista de **proyectos elegibles** con checkboxes (puedes elegir **1 proyecto**, varios o **todos**) y el costo estimado en tokens, más un acordeón con los **proyectos omitidos** y su motivo (`LEGACY`, `PAG_MISSING`, migración activa, etc.).
+2. Muestra la lista de **proyectos elegibles** con checkboxes (puedes elegir **1 proyecto**, varios o **todos**) y el modo automático que aplicará a cada uno:
+   - **Cambio directo · 0 tok:** proyectos incompletos sin MDD (solo DBGA, Benchmark y/o BRD) pasan directamente a `V2` conservando todos sus documentos.
+   - **Auto-genera grafo:** proyectos con MDD pero sin grafo (`PAG`) sintetizan automáticamente `SystemSpecGraph` y su `PAG` derivado desde el MDD/BRD durante la migración.
+   - **Lift asistido:** proyectos con MDD + PAG ejecutan el lift acotado estándar.
+   Solo se omiten proyectos `LEGACY`, archivados, ya en `V2` o con una migración activa.
 3. Permite elegir el modo (**`in-place`** con rollback automático o **`clone`** sin tocar el original).
 4. Al confirmar, encola cada proyecto seleccionado de forma aislada y muestra una **barra de progreso y estado en vivo por proyecto**, refrescando el panel automáticamente al concluir.

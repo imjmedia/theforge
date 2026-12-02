@@ -89,7 +89,10 @@ export function isPagOlderThanMdd(mdd: string, pag: ProjectArchitectureGraph | n
   return !pag.entities.some((e) => haystack.includes(e.name.toLowerCase()));
 }
 
-/** Evalúa los bloqueos de migración. Vacío ⇒ elegible. */
+/** Evalúa los bloqueos duros de migración. Vacío ⇒ elegible.
+ * Proyectos sin MDD (solo BRD/DBGA/Benchmark) y etapas con MDD sin PAG son elegibles:
+ * los primeros hacen cambio directo a V2 (0 tokens) y los segundos generan el grafo automáticamente.
+ */
 export function evaluateMigrationBlockers(project: MigrationProjectInput): SpecEngineMigrationBlocker[] {
   if (project.archivedAt) {
     return [{ code: "ARCHIVED", message: "El proyecto está archivado; restáuralo antes de migrar." }];
@@ -105,20 +108,7 @@ export function evaluateMigrationBlockers(project: MigrationProjectInput): SpecE
   if (project.specEngineVersion === "V2") {
     return [{ code: "ALREADY_V2", message: "El proyecto ya usa el motor V2." }];
   }
-  const withMdd = project.stages.filter(stageHasMdd);
-  if (withMdd.length === 0) {
-    return [{ code: "NO_MDD", message: "Ninguna etapa tiene MDD que migrar." }];
-  }
-  const blockers: SpecEngineMigrationBlocker[] = [];
-  for (const stage of withMdd) {
-    if (!readStagePag(stage)) {
-      blockers.push({
-        code: "PAG_MISSING",
-        message: `La etapa ${stage.ordinal} tiene MDD pero no tiene PAG (grafo de arquitectura); genera la arquitectura antes de migrar.`,
-      });
-    }
-  }
-  return blockers;
+  return [];
 }
 
 /**
@@ -150,9 +140,15 @@ export function buildMigrationPreview(
           `La etapa ${stage.ordinal} tiene un handoff de integración congelado; no se modifica, revisa su coherencia tras migrar.`,
         );
       }
+      if (hasMdd && !pag) {
+        warnings.push(
+          `La etapa ${stage.ordinal} tiene MDD pero no tiene grafo (PAG): se generará el SystemSpecGraph y el PAG automáticamente desde el MDD/BRD durante la migración.`,
+        );
+      }
       if (hasMdd) {
         const inputChars = (stage.mddContent ?? "").length + (pag ? JSON.stringify(pag).length : 0);
-        estimatedTokens += Math.ceil(inputChars / 4) + OUTPUT_TOKENS_PER_STAGE;
+        const outputBudget = pag ? OUTPUT_TOKENS_PER_STAGE : OUTPUT_TOKENS_PER_STAGE * 2;
+        estimatedTokens += Math.ceil(inputChars / 4) + outputBudget;
       }
       return {
         id: stage.id,
@@ -177,6 +173,12 @@ export function buildMigrationPreview(
     );
   }
 
+  const hasAnyMdd = stages.some((s) => s.hasMdd);
+  if (blockers.length === 0 && !hasAnyMdd) {
+    warnings.push(
+      "Proyecto sin MDD todavía (solo BRD/DBGA/Benchmark o fase inicial): se aplicará cambio directo al motor V2 (0 tokens), conservando todos los documentos existentes.",
+    );
+  }
   const eligible = blockers.length === 0;
   return {
     eligible,
@@ -184,7 +186,7 @@ export function buildMigrationPreview(
     warnings,
     stages,
     hiddenDocuments: eligible ? [...V2_HIDDEN_DOCUMENT_LABELS] : [],
-    staleDocuments: eligible ? [...V2_STALE_DOCUMENT_LABELS] : [],
+    staleDocuments: eligible && hasAnyMdd ? [...V2_STALE_DOCUMENT_LABELS] : [],
     hasIntegrationLinks,
     estimatedTokens: eligible ? estimatedTokens : 0,
   };

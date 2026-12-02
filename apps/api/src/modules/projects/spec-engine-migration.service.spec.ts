@@ -379,13 +379,11 @@ describe("SpecEngineMigrationService.preview", () => {
     assert.equal(calls.build, 0);
   });
 
-  it("bloquea LEGACY, ya V2, archivado, sin MDD y MDD sin PAG", async () => {
+  it("bloquea LEGACY, ya V2 y archivado", async () => {
     const cases: Array<[Row, Row | undefined, RegExp]> = [
       [projectRow({ projectType: "LEGACY" }), undefined, /LEGACY/],
       [projectRow({ specEngineVersion: "V2" }), undefined, /ya usa el motor V2/],
       [projectRow({ archivedAt: new Date() }), undefined, /archivado/],
-      [projectRow(), stageRow({ mddContent: "" }), /Ninguna etapa tiene MDD/],
-      [projectRow(), stageRow({ architectureGraph: null, documentAst: null }), /no tiene PAG/],
     ];
     for (const [project, stage, re] of cases) {
       const { svc } = setup({ projects: [project], stages: [stage ?? stageRow()] });
@@ -393,6 +391,26 @@ describe("SpecEngineMigrationService.preview", () => {
       assert.equal(p.eligible, false);
       assert.match(p.blockers.join(" "), re);
     }
+  });
+
+  it("permite proyecto sin MDD (solo BRD/DBGA/Benchmark) como cambio directo 0 tokens y MDD sin PAG como auto-grafo", async () => {
+    const noMdd = setup({ projects: [projectRow()], stages: [stageRow({ mddContent: "", architectureGraph: null })] });
+    const p1 = await noMdd.svc.preview("p1");
+    assert.equal(p1.eligible, true);
+    assert.equal(p1.estimatedTokens, 0);
+    assert.ok(p1.warnings.some((w) => /cambio directo/i.test(w)));
+
+    // runJob sobre proyecto sin MDD hace cambio directo a V2 sin invocar buildSpec (0 LLM)
+    const started = await noMdd.svc.start("p1", { mode: "in-place" });
+    const jobRes = await noMdd.svc.runJob(started.migrationId);
+    assert.equal(jobRes.status, "SUCCEEDED");
+    assert.equal(noMdd.db.projects[0]?.specEngineVersion, "V2");
+
+    const noPag = setup({ projects: [projectRow()], stages: [stageRow({ architectureGraph: null, documentAst: null })] });
+    const p2 = await noPag.svc.preview("p1");
+    assert.equal(p2.eligible, true);
+    assert.ok(p2.estimatedTokens > 0);
+    assert.ok(p2.warnings.some((w) => /generará el SystemSpecGraph/i.test(w)));
   });
 
   it("avisa de handoff congelado y enlaces de integración", async () => {

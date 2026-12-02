@@ -340,6 +340,8 @@ export function BulkMigrateEngineDialog({
                 <div className="max-h-56 divide-y divide-[var(--border)] overflow-y-auto rounded-lg border border-[var(--border)]">
                   {eligibleList.map((item) => {
                     const checked = selectedIds.has(item.projectId);
+                    const isDirectSwitch = item.estimatedTokens === 0;
+                    const isAutoGraph = item.warnings.some((w) => /generará el SystemSpecGraph/i.test(w));
                     return (
                       <label
                         key={item.projectId}
@@ -354,19 +356,31 @@ export function BulkMigrateEngineDialog({
                           onChange={() => toggleProject(item.projectId)}
                           className="mt-0.5 h-4 w-4 shrink-0 rounded border-[var(--border)] accent-[var(--primary)]"
                         />
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="truncate text-sm font-medium text-[var(--foreground)]">
                               {item.projectName}
                             </span>
-                            <span className="shrink-0 text-xs text-[var(--muted-foreground)]">
-                              ~{item.estimatedTokens.toLocaleString("es-MX")} tok
-                            </span>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              {isDirectSwitch ? (
+                                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                                  Cambio directo · 0 tok
+                                </span>
+                              ) : isAutoGraph ? (
+                                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                                  Auto-genera grafo · ~{item.estimatedTokens.toLocaleString("es-MX")} tok
+                                </span>
+                              ) : (
+                                <span className="rounded-full bg-[var(--muted)] px-2 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]">
+                                  Lift asistido · ~{item.estimatedTokens.toLocaleString("es-MX")} tok
+                                </span>
+                              )}
+                            </div>
                           </div>
                           {item.warnings.length > 0 ? (
-                            <p className="flex items-center gap-1 text-xs text-[var(--warning)]">
-                              <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden />
-                              {item.warnings[0]}
+                            <p className="flex items-start gap-1 text-xs text-[var(--muted-foreground)]">
+                              <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-[var(--warning)]" aria-hidden />
+                              <span>{item.warnings[0]}</span>
                             </p>
                           ) : null}
                         </div>
