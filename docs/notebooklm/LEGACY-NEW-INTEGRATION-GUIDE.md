@@ -182,5 +182,5 @@ Recuperación típica de un handoff mal definido: **revertir** la etapa 2 → co
 
 Si necesitás profundizar en etapas AS-IS, APIs o el motor legacy:
 
-- `docs/notebooklm/LEGACY-FLOW-AS-IS-MDD.md`
-- `docs/plans/PLAN-LEGACY-NEW-INTEGRATION.md`
+- [LEGACY-FLOW-AS-IS-MDD.md](LEGACY-FLOW-AS-IS-MDD.md)
+- [../historia/v1/plans/PLAN-LEGACY-NEW-INTEGRATION.md](../historia/v1/plans/PLAN-LEGACY-NEW-INTEGRATION.md) (plan histórico)

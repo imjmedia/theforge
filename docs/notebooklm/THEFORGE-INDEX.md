@@ -1,7 +1,7 @@
 # TheForge — Índice de Arquitectura
 
-**Fuentes:** `blueprint.md`, `mdd.md`, [STAGE-SDD.md](STAGE-SDD.md) (Stage / Prisma / Falkor SDD).  
-**Propósito:** Single source of truth del flujo, contrato IA y despliegue. Uso por el agente y por implementaciones.
+**Fuentes:** [../v2/README.md](../v2/README.md), [STAGE-SDD.md](STAGE-SDD.md), `packages/database/schema.prisma`.  
+**Propósito:** Single source of truth del flujo (`V1` y `V2`), contrato IA y despliegue. Uso por el agente y por implementaciones.
 
 ---
 
