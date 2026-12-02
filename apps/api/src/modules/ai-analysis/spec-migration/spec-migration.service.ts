@@ -394,11 +394,12 @@ export class SpecMigrationService {
   }
 
   /** LLM del lift: runtime estructural con temperatura 0.2 y tope de salida acotado. Sobrescribible en pruebas. */
-  protected async createLiftLlm(userId: string): Promise<InvokableLlm> {
+  protected async createLiftLlm(userId: string, maxTokensOverride?: number): Promise<InvokableLlm> {
     const runtime = await resolveMddRuntimeWithPreflight(this.aiFactory, userId);
     return createDbgaLLMFromRuntime(runtime, {
       temperature: MDD_V2_TEMPERATURE,
-      maxTokensOverride: resolveLlmMaxTokensForPurpose("langgraph", SPEC_LIFT_MAX_TOKENS),
+      maxTokensOverride:
+        maxTokensOverride ?? resolveLlmMaxTokensForPurpose("langgraph", SPEC_LIFT_MAX_TOKENS),
     });
   }
 
@@ -438,7 +439,9 @@ export class SpecMigrationService {
     const { signal, userId, projectName, adrs, stage } = args;
     const tally = new TokenTally();
     const overrides = this.invokeOverrides();
-    const liftLlm = tally.wrap(await this.createLiftLlm(userId));
+    // Usar el presupuesto de salida del arquitecto V2 (65k tokens) en lugar del tope de lift parcial (16k).
+    const architectMaxTokens = resolveMddV2NodeMaxTokens("architect");
+    const liftLlm = tally.wrap(await this.createLiftLlm(userId, architectMaxTokens));
     throwIfAborted(signal, "SpecMigration");
 
     const liftBudgetMs = this.liftBudgetMs();
@@ -450,7 +453,8 @@ export class SpecMigrationService {
       "Eres el arquitecto estructurado de The Forge v2.",
       "Tu tarea es migrar un proyecto V1 que tiene MDD/BRD pero no tiene grafo de arquitectura (PAG), generando un objeto JSON válido que cumpla estrictamente `systemSpecGraphSchema`.",
       "Extrae fielmente stack, scope, actors, entities (con fields y constraints), endpoints, services, screens, invariants, security (rbacMatrix), infra y adrs desde el MDD y BRD sin inventar requisitos fuera del documento.",
-      "Devuelve ÚNICAMENTE un objeto JSON válido sin texto adicional.",
+      "REGLA DE COMPACIDAD: responde con JSON MINIFICADO (una sola línea, sin indentación ni espacios innecesarios), descripciones breves de 1 frase máximo y omite campos opcionales vacíos para evitar truncamiento por longitud.",
+      "Devuelve ÚNICAMENTE el objeto JSON válido sin texto adicional.",
     ].join("\n");
 
     const human = [
@@ -494,6 +498,12 @@ export class SpecMigrationService {
     });
     if (!res.ok) {
       if (res.reason === "aborted") throw createLlmAbortError("SpecMigrationAutoGraph");
+      if (res.reason === "transport" || res.reason === "invalid") {
+        this.logger.warn(
+          `[SpecMigrationAutoGraph] fallo monolítico (${res.reason}: ${res.lastError ?? "sin detalle"}) para projectId=${args.projectId}; activando fallback automático en 2 fases (PAG → lift).`,
+        );
+        return this.runTwoPhaseAutoGraph(args, tally);
+      }
       throw new SpecMigrationLiftError(res.reason, res.lastError);
     }
 
@@ -520,6 +530,106 @@ export class SpecMigrationService {
       specContent: bundle.specMd,
       warnings,
       tokenUsage: { promptTokens: tally.promptTokens, completionTokens: tally.completionTokens },
+    };
+  }
+
+  /**
+   * Fallback automático en 2 fases cuando un MDD grande trunca la síntesis monolítica por longitud:
+   * 1) Extrae únicamente el núcleo `ProjectArchitectureGraph` (`stack`, `entities`, `endpoints`, `services`).
+   * 2) Semilla con `pagToSeedSpec` y completa `scope`, `screens`, `invariants`, `security`, `infra` con `runLift`.
+   */
+  private async runTwoPhaseAutoGraph(
+    args: {
+      projectId: string;
+      stageId: string;
+      signal?: AbortSignal;
+      userId: string;
+      projectName: string;
+      adrs: SystemSpecAdr[];
+      stage: { mddContent: string | null; brdContent: string | null };
+    },
+    prevTally: TokenTally,
+  ): Promise<SpecMigrationBuildResult> {
+    const { signal, userId, projectName, adrs, stage } = args;
+    const overrides = this.invokeOverrides();
+    const architectMaxTokens = resolveMddV2NodeMaxTokens("architect");
+    const pagLlm = prevTally.wrap(await this.createLiftLlm(userId, architectMaxTokens));
+    throwIfAborted(signal, "SpecMigration");
+
+    const liftBudgetMs = this.liftBudgetMs();
+    const mddRaw = (stage.mddContent ?? "").trim();
+    const mdd = mddRaw.length > SPEC_LIFT_MDD_MAX_CHARS ? `${mddRaw.slice(0, SPEC_LIFT_MDD_MAX_CHARS)}\n…[MDD recortado]` : mddRaw;
+
+    const pagPrompt = [
+      "Eres el arquitecto de datos y APIs de The Forge v2.",
+      "Extrae ÚNICAMENTE el grafo núcleo `ProjectArchitectureGraph` (`projectName`, `stack`, `entities`, `endpoints`, `services`) desde el MDD V1.",
+      "NO incluyas screens, invariants, security, infra ni adrs (se completan en la fase 2).",
+      "REGLA DE COMPACIDAD: responde con JSON MINIFICADO en una sola línea, sin descripciones extensas.",
+      "Devuelve ÚNICAMENTE el objeto JSON válido.",
+    ].join("\n");
+
+    const human = [
+      `## Proyecto\n${projectName}`,
+      `## MDD V1\n${mdd || "(Sin MDD V1.)"}`,
+      "## Esquema JSON requerido (`ProjectArchitectureGraph`)\n```json\n" +
+        JSON.stringify(zodToCompactJsonSchema(projectArchitectureGraphSchema)) +
+        "\n```",
+    ].join("\n\n");
+
+    const extractPagJson = (text: string): string | null => {
+      const json = defaultExtractJson(text);
+      if (!json) return null;
+      try {
+        const normalized = normalizeSystemSpecDraft(JSON.parse(json) as unknown, { projectName });
+        return JSON.stringify(normalized);
+      } catch {
+        return json;
+      }
+    };
+
+    const pagRes = await invokeLlmStructured<ProjectArchitectureGraph>({
+      ...overrides,
+      llm: pagLlm,
+      messages: [new SystemMessage(pagPrompt), new HumanMessage(human)],
+      schema: projectArchitectureGraphSchema as unknown as z.ZodType<ProjectArchitectureGraph>,
+      extractJson: extractPagJson,
+      tag: "SpecMigrationAutoPag",
+      repairAttempts: 1,
+      deadlineMs: liftBudgetMs,
+      hardTimeoutMs: liftBudgetMs,
+      timeoutMs: liftBudgetMs,
+      disableStreaming: true,
+      ...(signal ? { signal } : {}),
+    });
+    if (!pagRes.ok) {
+      if (pagRes.reason === "aborted") throw createLlmAbortError("SpecMigrationAutoPag");
+      throw new SpecMigrationLiftError(pagRes.reason, pagRes.lastError);
+    }
+
+    const seed = pagToSeedSpec(pagRes.value, {
+      projectName: pagRes.value.projectName?.trim() || projectName,
+      adrs,
+    });
+
+    const lifted = await this.runLift({
+      projectId: args.projectId,
+      stageId: args.stageId,
+      signal,
+      userId,
+      seed,
+      stage,
+    });
+
+    return {
+      ...lifted,
+      warnings: [
+        "Etapa sin grafo (PAG) previo: generada automáticamente en 2 fases (PAG → lift) por tamaño del MDD.",
+        ...lifted.warnings,
+      ],
+      tokenUsage: {
+        promptTokens: prevTally.promptTokens + lifted.tokenUsage.promptTokens,
+        completionTokens: prevTally.completionTokens + lifted.tokenUsage.completionTokens,
+      },
     };
   }
 

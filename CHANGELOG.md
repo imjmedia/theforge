@@ -4,6 +4,14 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+## [v2.1.2] — 2026-12-01
+
+### Fixed — Evitar truncamiento (`length`) en `SpecMigrationAutoGraph` para proyectos grandes
+
+- `SpecMigrationService.runFullSpecFromMdd` ahora usa el presupuesto de salida del arquitecto V2 (`resolveMddV2NodeMaxTokens("architect")` = `65,536` tokens en lugar del tope de lift parcial de `16,384`) e instruye JSON minificado y descripciones breves.
+- Si un MDD muy grande o un proveedor con techo menor aun así trunca la llamada monolítica (`transport` / `invalid`), activa automáticamente un **fallback en 2 fases (`runTwoPhaseAutoGraph`)**: Fase A (`SpecMigrationAutoPag`) extrae únicamente `ProjectArchitectureGraph` y Fase B (`runLift`) completa `scope`, `screens`, `invariants`, `security` e `infra`.
+- Prueba unitaria añadida en `spec-migration.service.spec.ts`.
+
 ## [v2.1.1] — 2026-12-01
 
 ### Changed — Migración automática V1 → V2 para proyectos incompletos y sin grafo (PAG)

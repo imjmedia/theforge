@@ -183,6 +183,29 @@ describe("SpecMigrationService.buildSpec", () => {
     assert.deepEqual(calls.map((c) => c.kind), ["lift", "auditor"]);
   });
 
+  it("SpecMigrationAutoGraph truncado por length → fallback automático en 2 fases (PAG → lift)", async () => {
+    const { prisma } = fakePrisma({ architectureGraph: null });
+    let phase = 0;
+    const { service } = makeService(prisma, (sys) => {
+      if (/auditor/i.test(sys)) return { gaps: [] };
+      phase += 1;
+      if (phase === 1) {
+        // Simula respuesta truncada (finish_reason=length) en el intento monolítico
+        const err = new Error("[SpecMigrationAutoGraph] salida LLM truncada (length).");
+        throw err;
+      }
+      if (phase === 2) {
+        // Fase A: SpecMigrationAutoPag
+        return pag;
+      }
+      // Fase B: runLift
+      return goodLift;
+    });
+    const res = await service.buildSpec({ projectId: "p1", stageId: "s1" });
+    assert.equal(res.spec.projectName, "Tienda");
+    assert.ok(res.warnings.some((w) => /en 2 fases/i.test(w)));
+  });
+
   it("etapa o proyecto inexistentes → bloqueado", async () => {
     const a = makeService(fakePrisma({ stage: false }).prisma, route(goodLift));
     await assert.rejects(() => a.service.buildSpec({ projectId: "p1", stageId: "s1" }), (e: unknown) => e instanceof SpecMigrationBlockedError && e.code === "STAGE_NOT_FOUND");
