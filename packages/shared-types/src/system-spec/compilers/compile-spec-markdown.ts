@@ -1,3 +1,4 @@
+import type { OpenApiJsonSchema, PagEntity } from "../../project-architecture-graph.js";
 import type { SystemSpecGraph } from "../system-spec-graph.schema.js";
 import { compileDataContract, resolveOrmAdapter } from "./compile-data-contract.js";
 import { compileSystemSpecToMermaidEr } from "./compile-mermaid-er.js";
@@ -9,6 +10,62 @@ function sanitizeCell(raw: string): string {
 function formatEndpointAuth(authRequired: boolean, rolesAllowed: readonly string[]): string {
   if (!authRequired) return "Pública";
   return rolesAllowed.length > 0 ? `JWT (${rolesAllowed.join(", ")})` : "JWT";
+}
+
+function sampleValueForFieldType(fieldName: string, fieldType: string): unknown {
+  const n = fieldName.toLowerCase();
+  const t = fieldType.toLowerCase();
+  if (n.includes("email")) return "user@example.com";
+  if (n === "id" || n.endsWith("_id") || t.includes("uuid")) return "00000000-0000-4000-8000-000000000001";
+  if (t.includes("bool")) return true;
+  if (t.includes("decimal") || t.includes("numeric") || t.includes("float") || t.includes("double")) return 10.5;
+  if (t.includes("int") || t.includes("number")) return 1;
+  if (t.includes("date") || t.includes("time") || n.endsWith("_at")) return "2026-01-01T00:00:00Z";
+  if (t.includes("json")) return {};
+  return "string";
+}
+
+function sampleFromOpenApiSchema(schema: OpenApiJsonSchema, depth = 0): unknown {
+  if (depth > 3) return {};
+  if (schema.example !== undefined) return schema.example;
+  if (Array.isArray(schema.enum) && schema.enum.length > 0) return schema.enum[0];
+  if (schema.properties && Object.keys(schema.properties).length > 0) {
+    const out: Record<string, unknown> = {};
+    for (const [key, prop] of Object.entries(schema.properties).slice(0, 10)) {
+      out[key] = sampleFromOpenApiSchema(prop, depth + 1);
+    }
+    return out;
+  }
+  if (schema.type === "array") {
+    return schema.items ? [sampleFromOpenApiSchema(schema.items, depth + 1)] : [];
+  }
+  if (schema.type === "boolean") return true;
+  if (schema.type === "integer") return 1;
+  if (schema.type === "number") return 10.5;
+  if (schema.type === "null") return null;
+  if (schema.type === "object") return {};
+  if (schema.format === "uuid") return "00000000-0000-4000-8000-000000000001";
+  if (schema.format === "email") return "user@example.com";
+  if (schema.format === "date-time") return "2026-01-01T00:00:00Z";
+  return "string";
+}
+
+function sampleFromEntity(entity: PagEntity, mode: "request" | "response"): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const autoRequestSkip = new Set(["id", "created_at", "updated_at", "deleted_at"]);
+  for (const field of entity.fields) {
+    const lower = field.name.toLowerCase();
+    if (mode === "request" && autoRequestSkip.has(lower)) continue;
+    if (mode === "response" && (lower.endsWith("_encrypted") || lower.includes("password_hash") || lower.includes("secret"))) {
+      continue;
+    }
+    out[field.name] = sampleValueForFieldType(field.name, field.type);
+    if (Object.keys(out).length >= 8) break;
+  }
+  if (Object.keys(out).length === 0) {
+    out.id = "00000000-0000-4000-8000-000000000001";
+  }
+  return out;
 }
 
 /**
@@ -204,6 +261,27 @@ export function compileSystemSpecToMdd7Sections(spec: SystemSpecGraph): string {
     lines.push("- Usuario estándar.");
   }
 
+  if (spec.services.length > 0) {
+    lines.push("", "### Mapa de contextos delimitados (DDD)", "");
+    for (const svc of spec.services) {
+      const deps = svc.dependencies.length > 0 ? ` — Depende de: ${svc.dependencies.join(", ")}` : "";
+      lines.push(`- **\`${sanitizeCell(svc.name)}\`** (\`${svc.layer}\`)${deps}`);
+    }
+  }
+
+  if (spec.entities.length > 0) {
+    lines.push("", "### Glosario de dominio", "");
+    for (const ent of spec.entities.slice(0, 15)) {
+      const desc = ent.description?.trim()
+        ? sanitizeCell(ent.description)
+        : `Entidad persistente (\`${sanitizeCell(ent.tableName || ent.name.toLowerCase())}\`) con campos clave: ${ent.fields
+            .slice(0, 5)
+            .map((f) => `\`${f.name}\``)
+            .join(", ")}.`;
+      lines.push(`- **${sanitizeCell(ent.name)}:** ${desc}`);
+    }
+  }
+
   lines.push(
     "",
     "## 2. Arquitectura y Stack",
@@ -271,6 +349,51 @@ export function compileSystemSpecToMdd7Sections(spec: SystemSpecGraph): string {
       const auth = formatEndpointAuth(ep.authRequired, ep.rolesAllowed);
       const entity = sanitizeCell(ep.targetEntity || "—");
       lines.push(`| ${ep.method} | \`${sanitizeCell(ep.path)}\` | ${desc} | ${auth} | ${entity} |`);
+    }
+
+    const entityByLowerName = new Map(spec.entities.map((e) => [e.name.toLowerCase(), e]));
+    const payloadCandidates = [
+      ...spec.endpoints.filter((ep) => ep.requestSchema != null || ep.responseSchema != null),
+      ...spec.endpoints.filter(
+        (ep) =>
+          ep.requestSchema == null &&
+          ep.responseSchema == null &&
+          (ep.method === "POST" || ep.method === "PUT" || ep.method === "PATCH"),
+      ),
+    ].slice(0, 12);
+
+    if (payloadCandidates.length > 0) {
+      lines.push("", "### Contratos de Payload (Request / Response)", "");
+      for (const ep of payloadCandidates) {
+        const isWrite = ep.method === "POST" || ep.method === "PUT" || ep.method === "PATCH";
+        const targetEntity = ep.targetEntity ? entityByLowerName.get(ep.targetEntity.toLowerCase()) : undefined;
+        const reqPayload =
+          ep.requestSchema != null
+            ? sampleFromOpenApiSchema(ep.requestSchema)
+            : isWrite && targetEntity
+              ? sampleFromEntity(targetEntity, "request")
+              : isWrite
+                ? { data: {} }
+                : undefined;
+        const resPayload =
+          ep.responseSchema != null
+            ? sampleFromOpenApiSchema(ep.responseSchema)
+            : targetEntity
+              ? sampleFromEntity(targetEntity, "response")
+              : { ok: true };
+        const errorCodes = ep.errorCodes?.length ? ep.errorCodes.join(", ") : "400, 401, 403, 404, 500";
+
+        lines.push(`#### ${ep.method} ${sanitizeCell(ep.path)}`, "");
+        if (ep.description?.trim()) {
+          lines.push(`${ep.description.trim()} — Códigos de error: \`${errorCodes}\`.`, "");
+        } else {
+          lines.push(`Códigos de error: \`${errorCodes}\`.`, "");
+        }
+        if (reqPayload !== undefined) {
+          lines.push("**Request body:**", "", "```json", JSON.stringify(reqPayload, null, 2), "```", "");
+        }
+        lines.push("**Response body:**", "", "```json", JSON.stringify(resPayload, null, 2), "```", "");
+      }
     }
   } else {
     lines.push(`| GET | \`${sanitizeCell(spec.infra.healthCheckPath)}\` | Health check del sistema | Pública | — |`);

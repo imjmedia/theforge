@@ -7,7 +7,8 @@ Reglas:
 - Integridad referencial estricta: cada referencia (entidad, relación, endpoint, rol, permiso, regla, módulo) debe apuntar a un id existente y definido en el mismo grafo.
 - Ids únicos, estables y en minúsculas con guiones o snake_case.
 - Cubre: actores/roles, entidades con campos y claves, relaciones, endpoints/contratos, reglas de negocio e invariantes, permisos RBAC por rol y recurso, decisiones de stack y seguridad.
-- Cada endpoint que muta datos debe declarar el rol autorizado.
+- Cada endpoint que muta datos debe declarar el rol autorizado, y los endpoints críticos (`POST`, `PUT`, `PATCH`) deben incluir `requestSchema` y `responseSchema` (JSON Schema compacto) además de `errorCodes`.
+- Auditoría forense en sistemas `high_security` (autenticación, RBAC, multi-tenant o datos sensibles): la entidad de auditoría (p. ej. `AuditLog` / `audit_logs`) DEBE incluir las columnas `ip_address` (`VARCHAR(45)`, opcional) y `user_agent` (`String`, opcional).
 - No inventes integraciones ni reglas ajenas al alcance; lo desconocido va como supuesto explícito.
 - Forma de los datos: `constraints` de cada campo son objetos `{"type":"required|unique|index|default|foreign_key", ...}`, nunca strings; la clave primaria va en `entity.primaryKey`. Todos los campos de `stack` son strings (p. ej. `"PostgreSQL 16"`), nunca objetos.
 - Versiones: fija una versión concreta (p. ej. `Python 3.12`, `FastAPI 0.115.0`) en `stack` y en cada `stack.packages[].version`. Nunca escribas «por fijar», «por definir», «latest» ni dejes la base de datos sin motor; si el alcance no la dicta, elige la estable vigente y registra la decisión en un ADR.

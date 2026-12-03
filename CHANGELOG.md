@@ -4,6 +4,14 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+## [v2.2.3] — 2026-12-02
+
+### Fixed — Paridad V2 del desglose del semáforo MDD y compilación de §1, §4 y auditoría forense §3/§6
+
+- **Compilador MDD v2 (`packages/shared-types/src/system-spec/compilers/compile-spec-markdown.ts`):** `compileSystemSpecToMdd7Sections` ahora genera `### Mapa de contextos delimitados (DDD)` (desde `spec.services`) y `### Glosario de dominio` (desde `spec.entities`) en `§1 Contexto y Alcance`, y compila `### Contratos de Payload (Request / Response)` con `#### POST|PUT|PATCH /ruta`, `errorCodes` y bloques JSON de request/response en `§4 Contratos de API` (a partir de `requestSchema`/`responseSchema` o `targetEntity`, omitiendo campos `*_encrypted`/`password_hash`/secretos).
+- **Auditoría forense en `high_security` (`mdd-graph-v2.ts`, `architect-structured-v2.md`):** añadida `ensureHighSecurityAuditFieldsInSpec` en `deterministicCompiler` para inyectar `ip_address` y `user_agent` en la entidad de auditoría (`AuditLog`/`audit_logs`) cuando aplica perfil `high_security`; actualizado `architect-structured-v2.md` para solicitar `requestSchema`/`responseSchema` en endpoints de mutación y columnas forenses de auditoría.
+- **Desglose y hints del semáforo alineados a V2 (`estimation.service.ts`, `ai-analysis.controller.ts`):** añadidos `computeSystemSpecPrecisionBreakdown` y `getPrecisionBreakdownForProject` (usados por `GET`/`POST /estimation`) para evaluar cada sección directamente sobre `Stage.systemSpecGraph`, y en `calculateLiveMetrics` los `mddReadinessHints` usan las razones del gate V2 en lugar de falsos avisos regex V1 de payloads. En V1, `computePrecisionBreakdown` ahora informa en `sectionReasons.contexto` las subsecciones constitución faltantes.
+
 ## [v2.2.2] — 2026-12-02
 
 ### Added — Validación interactiva de patrones SSOT contradictorios e inyección SSOT en MDD v2

@@ -292,6 +292,49 @@ export function ensureOutboxInSpecIfActive(
   };
 }
 
+const HIGH_SECURITY_SIGNAL_RE = /\b(argon2|jwt|mfa|totp|oauth|aes-256|rls|cifr|high_security)\b/i;
+
+/**
+ * Red de seguridad determinista: si el grafo tiene perfil `high_security` (etiqueta explícita o señales
+ * de auth/cifrado) y existe una entidad de auditoría sin columnas forenses (`ip_address`, `user_agent`),
+ * las inyecta antes de compilar `schema.prisma`, `erDiagram` y MDD §3.
+ */
+export function ensureHighSecurityAuditFieldsInSpec(spec: SystemSpecGraph): SystemSpecGraph {
+  const isHighSecurity =
+    spec.technicalMetadata.includes("high_security") ||
+    HIGH_SECURITY_SIGNAL_RE.test(
+      `${spec.security.authStrategy} ${spec.security.sensitiveDataNotes.join(" ")}`,
+    );
+  if (!isHighSecurity) return spec;
+
+  const hasForensicCols = spec.entities.some((e) =>
+    e.fields.some((f) => /^(ip_address|user_agent)$/i.test(f.name)),
+  );
+  if (hasForensicCols) return spec;
+
+  const auditIdx = spec.entities.findIndex(
+    (e) => /audit|security_event/i.test(e.name) || /audit|security_event/i.test(e.tableName ?? ""),
+  );
+  if (auditIdx === -1) return spec;
+
+  const target = spec.entities[auditIdx]!;
+  const existingNames = new Set(target.fields.map((f) => f.name.toLowerCase()));
+  const extraFields = [
+    ...(!existingNames.has("ip_address")
+      ? [{ name: "ip_address", type: "VARCHAR(45)", required: false, constraints: [] }]
+      : []),
+    ...(!existingNames.has("user_agent")
+      ? [{ name: "user_agent", type: "String", required: false, constraints: [] }]
+      : []),
+  ];
+  if (extraFields.length === 0) return spec;
+
+  const nextEntities = spec.entities.map((e, i) =>
+    i === auditIdx ? { ...e, fields: [...e.fields, ...extraFields] } : e,
+  );
+  return { ...spec, entities: nextEntities };
+}
+
 /** Tope de caracteres del JSON previo que se re-envía en una reparación. */
 const REPAIR_PREVIOUS_JSON_MAX_CHARS = 120_000;
 /** Fracción del presupuesto del nodo arquitecto para el primer intento (incluida su reparación de esquema); el resto queda para la reparación referencial. */
@@ -462,7 +505,9 @@ export function createMddGraphV2(options: MddGraphV2Options) {
     start("deterministic_compiler");
     const rawSpec = state.systemSpecGraph;
     if (!rawSpec) return {};
-    const spec = ensureOutboxInSpecIfActive(rawSpec, state.activePatternIds);
+    const spec = ensureHighSecurityAuditFieldsInSpec(
+      ensureOutboxInSpecIfActive(rawSpec, state.activePatternIds),
+    );
     const bundle = compileSystemSpecBundle(spec);
     const verdict = evaluateSystemSpecSemaphore(spec);
     return {

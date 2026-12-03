@@ -435,12 +435,20 @@ describe("SystemSpecGraph Phase 2 deterministic compilers", () => {
     for (let i = 1; i <= 7; i++) {
       assert.ok(extractMddSection(mdd, i).length > 0, `Falta sección ## ${i} en MDD`);
     }
+    const sec1 = extractMddSection(mdd, 1);
+    assert.match(sec1, /### Mapa de contextos delimitados \(DDD\)/);
+    assert.match(sec1, /### Glosario de dominio/);
     const sec3 = extractMddSection(mdd, 3);
     assert.match(sec3, /```prisma/);
     assert.match(sec3, /```mermaid\nerDiagram/);
     const sec4 = extractMddSection(mdd, 4);
     assert.match(sec4, /\| Método \| Ruta \| Descripción \| Auth \| Entidad \|/);
     assert.match(sec4, /\| POST \| `\/api\/invoices` \| Crear factura \| JWT \(admin\) \| Invoice \|/);
+    assert.match(sec4, /### Contratos de Payload \(Request \/ Response\)/);
+    assert.match(sec4, /#### POST \/api\/invoices/);
+    assert.match(sec4, /\*\*Request body:\*\*/);
+    assert.match(sec4, /\*\*Response body:\*\*/);
+    assert.match(sec4, /```json\n\{/);
     // El gate del MDD (validateMddStructure) exige este heading canónico de §5.
     assert.match(mdd, /^## 5\. Lógica y Edge Cases$/m);
     const sec5 = extractMddSection(mdd, 5);

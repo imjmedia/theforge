@@ -30,12 +30,13 @@ import { computeDocumentCompleteness } from "./completeness.util.js";
 import { computeCrossDocumentConsistency } from "./consistency.util.js";
 import { parseDesignSpec, EMPTY_DESIGN_SPEC, isDesignFirst } from "@theforge/shared-types";
 import {
-  draftMeetsSection1Quality,
+  evaluateSection1BodyQuality,
   minSection1BodyLength,
 } from "../utils/mdd-section1-quality.util.js";
 import { evaluateSection5TailTruncation } from "../utils/mdd-content-quality.util.js";
 import {
   extractBestSection5Body,
+  extractContextSectionBody,
   isMddSectionPipelinePlaceholderBody,
 } from "../utils/mdd-sanitize/section-merge.js";
 import { computeConsistencyGaps, detectReferenceSections } from "./mdd-section-detectors.util.js";
@@ -44,7 +45,13 @@ import {
   buildSemaphoreInputsFromLoaded,
   type BuildSemaphoreInputsParams,
 } from "./semaphore-inputs.factory.js";
-import { computeCompletenessScore, resolveCompletenessPhase } from "@theforge/shared-types";
+import {
+  computeCompletenessScore,
+  resolveCompletenessPhase,
+  systemSpecGraphSchema,
+  validateSystemSpecGraph,
+  type SystemSpecGraph,
+} from "@theforge/shared-types";
 import type { SemaphoreSource } from "@theforge/shared-types";
 
 /** Extrae el cuerpo de la primera sección cuyo título coincide con pattern (hasta el siguiente ##). */
@@ -175,6 +182,7 @@ function computePrecisionBreakdown(md: string, complexity: EstimationComplexity 
     }
   }
 
+  const s1Quality = evaluateSection1BodyQuality(extractContextSectionBody(md), complexity);
   let contexto = Math.round(
     Math.max(
       0,
@@ -183,7 +191,7 @@ function computePrecisionBreakdown(md: string, complexity: EstimationComplexity 
         100 -
           (gaps.contradictionGap ? 40 : 0) -
           (contextBlock.length < minSection1BodyLength(complexity) ? 30 : 0) -
-          (!draftMeetsSection1Quality(md, complexity) ? 25 : 0),
+          (!s1Quality.ok ? 25 : 0),
       ),
     ),
   );
@@ -234,6 +242,8 @@ function computePrecisionBreakdown(md: string, complexity: EstimationComplexity 
     "Trazabilidad: concepto en Contexto sin ningún soporte en Modelo, API ni Seguridad (añade al menos uno o quítalo del contexto).";
   if (contextBlock.length < minSection1BodyLength(complexity)) {
     sectionReasons.contexto = "Sección §1 Contexto muy breve o sin subsecciones constitución.";
+  } else if (!s1Quality.ok && s1Quality.missingSubsections.length > 0) {
+    sectionReasons.contexto = `Faltan subsecciones constitución en §1: ${s1Quality.missingSubsections.join(", ")}.`;
   }
   if (gaps.contradictionGap) sectionReasons.contexto = (sectionReasons.contexto ? sectionReasons.contexto + " " : "") + "Contradicción entre contexto e integración.";
   if (inconsistentSet.has("contexto")) sectionReasons.contexto = (sectionReasons.contexto ? sectionReasons.contexto + " " : "") + trazaMsg;
@@ -276,6 +286,105 @@ function computePrecisionBreakdown(md: string, complexity: EstimationComplexity 
     seguridad,
     integracion,
     ...(Object.keys(sectionStatus).length > 0 ? { sectionStatus } : {}),
+    ...(Object.keys(sectionReasons).length > 0 ? { sectionReasons } : {}),
+  };
+}
+
+/**
+ * Desglose de precisión por sección para proyectos V2 con `SystemSpecGraph` tipado.
+ * Alineado con `computeSystemSpecQuality` y `validateSystemSpecGraph` para evitar discrepancias
+ * entre el veredicto V2 (MDD 100%) y las heurísticas regex de V1.
+ */
+export function computeSystemSpecPrecisionBreakdown(spec: SystemSpecGraph): PrecisionBreakdown {
+  const validation = validateSystemSpecGraph(spec);
+  const sectionReasons: PrecisionBreakdown["sectionReasons"] = {};
+
+  const ctxReasons: string[] = [];
+  let contexto = 100;
+  if ((spec.scope?.inScope?.length ?? 0) === 0) {
+    contexto -= 40;
+    ctxReasons.push("Falta definir alcance In-Scope.");
+  }
+  if ((spec.scope?.outOfScope?.length ?? 0) === 0) {
+    contexto -= 25;
+    ctxReasons.push("Falta definir exclusiones Out-of-Scope.");
+  }
+  if ((spec.scope?.actors?.length ?? 0) === 0) {
+    contexto -= 15;
+    ctxReasons.push("Faltan actores definidos en §1.");
+  }
+  if (ctxReasons.length) sectionReasons.contexto = ctxReasons.join(" ");
+
+  const entityErrors = validation.errors.filter((e) => /entidad|clave foránea|stack/i.test(e));
+  let modeloDatos = (spec.entities?.length ?? 0) > 0 ? 100 : 0;
+  if (entityErrors.length > 0) {
+    modeloDatos = Math.max(0, modeloDatos - 25);
+    sectionReasons.modeloDatos = entityErrors.slice(0, 2).join(" ");
+  } else if (modeloDatos === 0) {
+    sectionReasons.modeloDatos = "Sin entidades definidas en el grafo.";
+  }
+
+  const endpointErrors = validation.errors.filter((e) => /endpoint/i.test(e));
+  let apiContracts = (spec.endpoints?.length ?? 0) > 0 ? 100 : 0;
+  if (endpointErrors.length > 0) {
+    apiContracts = Math.max(0, apiContracts - 25);
+    sectionReasons.apiContracts = endpointErrors.slice(0, 2).join(" ");
+  } else if (apiContracts === 0) {
+    sectionReasons.apiContracts = "Sin endpoints definidos en el grafo.";
+  }
+
+  const hasFrontend =
+    (spec.screens?.length ?? 0) > 0 || (spec.stack?.frontendFramework ?? "").trim().length > 0;
+  const frontend = hasFrontend ? 100 : 50;
+  if (!hasFrontend) sectionReasons.frontend = "Sin pantallas ni framework frontend declarados.";
+
+  const invErrors = validation.errors.filter((e) => /invariante/i.test(e));
+  let logicaEdgeCases = (spec.invariants?.length ?? 0) > 0 ? 100 : 50;
+  if (invErrors.length > 0) {
+    logicaEdgeCases = Math.max(0, logicaEdgeCases - 25);
+    sectionReasons.logicaEdgeCases = invErrors.slice(0, 2).join(" ");
+  } else if (logicaEdgeCases < 100) {
+    sectionReasons.logicaEdgeCases = "Faltan invariantes de negocio verificables en §5.";
+  }
+
+  const segReasons: string[] = [];
+  let seguridad = 100;
+  const authStrategy = (spec.security?.authStrategy ?? "").trim();
+  const hasAuthOrRoles =
+    authStrategy.length > 0 ||
+    (spec.scope?.actors?.length ?? 0) > 0 ||
+    (spec.endpoints ?? []).some((ep) => ep.authRequired || (ep.rolesAllowed?.length ?? 0) > 0) ||
+    (spec.screens ?? []).some((scr) => scr.authRequired);
+  if (!authStrategy) {
+    seguridad -= 40;
+    segReasons.push("Falta estrategia de autenticación en §6.");
+  }
+  if (hasAuthOrRoles && (spec.security?.rbacMatrix?.length ?? 0) === 0) {
+    seguridad -= 30;
+    segReasons.push("Falta matriz RBAC en §6.");
+  }
+  if (segReasons.length) sectionReasons.seguridad = segReasons.join(" ");
+
+  const intReasons: string[] = [];
+  let integracion = 100;
+  if ((spec.infra?.envVars?.length ?? 0) === 0) {
+    integracion -= 40;
+    intReasons.push("Faltan variables de entorno en §7.");
+  }
+  if ((spec.infra?.services?.length ?? 0) === 0) {
+    integracion -= 20;
+    intReasons.push("Faltan servicios de infraestructura en §7.");
+  }
+  if (intReasons.length) sectionReasons.integracion = intReasons.join(" ");
+
+  return {
+    contexto: Math.max(0, Math.min(100, contexto)),
+    modeloDatos: Math.max(0, Math.min(100, modeloDatos)),
+    apiContracts: Math.max(0, Math.min(100, apiContracts)),
+    frontend,
+    logicaEdgeCases: Math.max(0, Math.min(100, logicaEdgeCases)),
+    seguridad: Math.max(0, Math.min(100, seguridad)),
+    integracion: Math.max(0, Math.min(100, integracion)),
     ...(Object.keys(sectionReasons).length > 0 ? { sectionReasons } : {}),
   };
 }
@@ -820,10 +929,46 @@ export class EstimationService {
   /** Desglose por sección/agente (0–100) para mostrar en la tabla del chat tras auditar. */
   getPrecisionBreakdown(
     md: string,
-    options?: { complexity?: EstimationComplexity; projectId?: string; stageId?: string | null },
+    options?: {
+      complexity?: EstimationComplexity;
+      projectId?: string;
+      stageId?: string | null;
+      systemSpecGraph?: unknown;
+    },
   ): PrecisionBreakdown {
+    if (options?.systemSpecGraph != null) {
+      const parsed = systemSpecGraphSchema.safeParse(options.systemSpecGraph);
+      if (parsed.success) {
+        return computeSystemSpecPrecisionBreakdown(parsed.data);
+      }
+    }
     const cx = this.resolveEstimationComplexity(options);
     return computePrecisionBreakdown((md ?? "").trim(), cx);
+  }
+
+  /**
+   * Desglose por sección consciente de V2: si la etapa tiene `systemSpecGraph` válido, evalúa sobre el grafo
+   * tipado (en paridad con `evaluateSystemSpecSemaphore`); en caso contrario, usa el desglose regex V1.
+   */
+  async getPrecisionBreakdownForProject(
+    projectId: string,
+    md: string,
+    stageId?: string | null,
+  ): Promise<PrecisionBreakdown> {
+    const sid = await this.resolveStageId(projectId, stageId);
+    let systemSpecGraph: unknown = null;
+    if (sid) {
+      const stage = await this.prisma.stage.findUnique({
+        where: { id: sid },
+        select: { systemSpecGraph: true },
+      });
+      systemSpecGraph = stage?.systemSpecGraph ?? null;
+    }
+    return this.getPrecisionBreakdown(md, {
+      projectId,
+      stageId: sid ?? stageId ?? null,
+      systemSpecGraph,
+    });
   }
 
   /**
@@ -926,13 +1071,22 @@ export class EstimationService {
         : [];
     const crossDocumentGaps = consistency.gaps.length > 0 ? consistency.gaps : undefined;
 
+    const parsedSystemSpec =
+      options?.stage?.systemSpecGraph != null
+        ? systemSpecGraphSchema.safeParse(options.stage.systemSpecGraph)
+        : null;
+
     let mddReadinessHints: string[] = [];
-    try {
-      const sections = detectReferenceSections(md);
-      const gaps = adjustGapsForEstimationComplexity(computeConsistencyGaps(md), cx);
-      mddReadinessHints = buildReadinessHints(md, mddQualityScore, sections, gaps, cx).slice(0, 5);
-    } catch {
-      mddReadinessHints = [];
+    if (parsedSystemSpec?.success) {
+      mddReadinessHints = verdict.deliverablesGate.reasons.slice(0, 5);
+    } else {
+      try {
+        const sections = detectReferenceSections(md);
+        const gaps = adjustGapsForEstimationComplexity(computeConsistencyGaps(md), cx);
+        mddReadinessHints = buildReadinessHints(md, mddQualityScore, sections, gaps, cx).slice(0, 5);
+      } catch {
+        mddReadinessHints = [];
+      }
     }
     if (options?.auditorGaps?.critical_gaps?.length) {
       mddReadinessHints = options.auditorGaps.critical_gaps

@@ -8,6 +8,7 @@ import {
   REPAIR_TRUNCATION_MARKER,
   buildSystemSpecSchemaPrompt,
   createMddGraphV2,
+  ensureHighSecurityAuditFieldsInSpec,
   SYSTEM_SPEC_MINIMAL_EXAMPLE,
 } from "./mdd-graph-v2.js";
 import { streamMddV2Progress } from "./mdd-graph-v2-progress.js";
@@ -406,5 +407,28 @@ describe("createMddGraphV2 — patrones SSOT y red de seguridad Outbox", () => {
       (out.auditorGaps ?? []).some((g) => g.refs.includes("circuit-breaker")),
       "el auditor debe reportar circuit-breaker sin ADR",
     );
+  });
+
+  it("ensureHighSecurityAuditFieldsInSpec inyecta ip_address y user_agent en AuditLog cuando aplica high_security", () => {
+    const spec = systemSpecGraphSchema.parse({
+      projectName: "SecureSaaS",
+      summary: "Plataforma segura",
+      technicalMetadata: ["high_security"],
+      entities: [
+        {
+          name: "AuditLog",
+          tableName: "audit_logs",
+          primaryKey: "id",
+          fields: [
+            { name: "id", type: "UUID", required: true, constraints: [] },
+            { name: "action", type: "String", required: true, constraints: [] },
+          ],
+        },
+      ],
+    });
+    const out = ensureHighSecurityAuditFieldsInSpec(spec);
+    const audit = out.entities.find((e) => e.name === "AuditLog")!;
+    assert.ok(audit.fields.some((f) => f.name === "ip_address"));
+    assert.ok(audit.fields.some((f) => f.name === "user_agent"));
   });
 });

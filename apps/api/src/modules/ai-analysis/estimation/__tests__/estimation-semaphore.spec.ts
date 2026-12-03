@@ -234,4 +234,82 @@ describe("estimation-semaphore (P8b GET/POST)", () => {
     const r = await svc.getLiveMetricsForProject("p1", MDD_MIN, "s1");
     assert.notEqual(r.persistedStale, true);
   });
+
+  it("V2 SystemSpecGraph: getPrecisionBreakdown y mddReadinessHints alineados con grafo tipado (sin falsos gaps V1)", () => {
+    const { prisma } = makePrismaForGetPost();
+    const svc = new EstimationService(prisma as never);
+    const v2Graph = {
+      version: "2.0.0",
+      projectName: "SaaS V2",
+      summary: "Plantilla multi-tenant",
+      scope: {
+        inScope: ["Multi-tenancy RLS", "Orquestación IA"],
+        outOfScope: ["CRM vertical"],
+        actors: [{ name: "owner", description: "Control total" }],
+      },
+      entities: [
+        {
+          name: "Organization",
+          tableName: "organizations",
+          primaryKey: "id",
+          fields: [{ name: "id", type: "UUID", required: true, constraints: [] }],
+        },
+      ],
+      endpoints: [
+        {
+          method: "POST",
+          path: "/api/v1/organizations",
+          description: "Crea organización",
+          authRequired: true,
+          rolesAllowed: ["owner"],
+          targetEntity: "Organization",
+        },
+      ],
+      services: [{ name: "tenant-module", layer: "backend_module", handledEndpoints: [], dependencies: [] }],
+      screens: [{ id: "scr-1", name: "Dashboard", route: "/dashboard", authRequired: true, entities: ["Organization"] }],
+      invariants: [
+        { id: "inv-1", title: "RLS", rule: "Aislamiento por tenant_id", entities: ["Organization"] },
+      ],
+      security: {
+        authStrategy: "JWT Bearer + Argon2id",
+        rbacMatrix: [{ role: "owner", resource: "Organization", actions: ["manage"] }],
+      },
+      infra: {
+        healthCheckPath: "/api/v1/health",
+        services: [{ name: "api", image: "node:20-alpine", ports: ["3001:3001"], env: {} }],
+        envVars: [{ name: "DATABASE_URL", required: true, example: "postgresql://..." }],
+      },
+    };
+
+    const breakdown = svc.getPrecisionBreakdown(MDD_MIN, {
+      complexity: "HIGH",
+      systemSpecGraph: v2Graph,
+    });
+    assert.equal(breakdown.contexto, 100);
+    assert.equal(breakdown.modeloDatos, 100);
+    assert.equal(breakdown.apiContracts, 100);
+    assert.equal(breakdown.logicaEdgeCases, 100);
+    assert.equal(breakdown.seguridad, 100);
+    assert.equal(breakdown.integracion, 100);
+
+    const live = svc.calculateLiveMetrics(MDD_MIN, {
+      complexity: "HIGH",
+      stage: {
+        brdContent: null,
+        mddContent: MDD_MIN,
+        domainInventory: null,
+        designSpec: null,
+        architectureGraph: null,
+        architectureGraphSourceHash: null,
+        shortTermContext: null,
+        systemSpecGraph: v2Graph,
+      },
+    });
+    assert.equal(live.mddQualityScore, 100);
+    assert.equal(
+      live.mddReadinessHints.some((h) => /payloads/i.test(h)),
+      false,
+      "no debe emitir hints V1 de payloads cuando el grafo V2 es 100% válido",
+    );
+  });
 });

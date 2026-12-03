@@ -221,7 +221,7 @@ export class AiAnalysisController {
     const snapshot = await this.estimationService.getMddAuditSnapshot(id, sid);
     const precisionBreakdown =
       mddContent && mddContent.trim().length > 80
-        ? this.estimationService.getPrecisionBreakdown(mddContent, { projectId: id, stageId: sid ?? null })
+        ? await this.estimationService.getPrecisionBreakdownForProject(id, mddContent, sid ?? null)
         : snapshot?.precisionBreakdown;
     return {
       ...metrics,
@@ -250,7 +250,7 @@ export class AiAnalysisController {
     const snapshot = await this.estimationService.getMddAuditSnapshot(id, sid);
     const precisionBreakdown =
       contentForBreakdown && contentForBreakdown.trim().length > 80
-        ? this.estimationService.getPrecisionBreakdown(contentForBreakdown, { projectId: id, stageId: sid ?? null })
+        ? await this.estimationService.getPrecisionBreakdownForProject(id, contentForBreakdown, sid ?? null)
         : snapshot?.precisionBreakdown;
     return {
       ...metrics,
