@@ -26,7 +26,7 @@ import { computeCostEstimation, countCostDrivers } from "@theforge/business-rule
 import { extractTechnicalMetadataTags } from "../../engine/mdd-markdown-parser.js";
 import { computeContractGaps, computeTraceabilityGaps } from "../../engine/mdd-internal-audit.util.js";
 import { hashMddDraft } from "./mdd-draft-hash.util.js";
-import { computeDocumentCompleteness } from "./completeness.util.js";
+import { computeDocumentCompleteness, computeV2DocumentCompleteness } from "./completeness.util.js";
 import { computeCrossDocumentConsistency } from "./consistency.util.js";
 import { parseDesignSpec, EMPTY_DESIGN_SPEC, isDesignFirst } from "@theforge/shared-types";
 import {
@@ -1049,13 +1049,29 @@ export class EstimationService {
     const status = verdict.status as SemaphoreStatusLive;
     const mddQualityScore = verdict.components.mddQuality;
     const consistencyScore = verdict.components.consistency ?? undefined;
-    const mddQualitySource: "auditor" | "regex" =
-      verdict.headlineSource === "auditor" ? "auditor" : "regex";
+    const parsedSystemSpec =
+      options?.stage?.systemSpecGraph != null
+        ? systemSpecGraphSchema.safeParse(options.stage.systemSpecGraph)
+        : null;
+    const isV2SystemSpec = Boolean(parsedSystemSpec?.success);
+    const mddQualitySource: "auditor" | "regex" | "system_spec" =
+      verdict.headlineSource === "auditor"
+        ? "auditor"
+        : isV2SystemSpec
+          ? "system_spec"
+          : "regex";
     const auditorScore =
       verdict.headlineSource === "auditor" ? verdict.headline : undefined;
 
     let completeness: DocumentCompleteness | undefined;
-    if (hasDocs) {
+    if (parsedSystemSpec?.success) {
+      completeness = computeV2DocumentCompleteness({
+        overall: verdict.components.completeness,
+        spec: parsedSystemSpec.data,
+        projectedDocuments: built.evaluateInput.documents,
+        tasksContent: documents.tasksContent,
+      });
+    } else if (hasDocs) {
       completeness = computeDocumentCompleteness(documents);
     } else {
       const phase = resolveCompletenessPhase(verdict.derivativesState);
@@ -1064,17 +1080,17 @@ export class EstimationService {
       completeness = { overall, mddContent: overall } as DocumentCompleteness;
     }
 
-    const consistency = hasDocs ? computeCrossDocumentConsistency(documents) : { gaps: [] as const, score: consistencyScore ?? 50 };
+    const consistency =
+      isV2SystemSpec
+        ? { gaps: [] as const, score: consistencyScore ?? 50 }
+        : hasDocs
+          ? computeCrossDocumentConsistency(documents)
+          : { gaps: [] as const, score: consistencyScore ?? 50 };
     const traceabilityHints =
       consistency.gaps.length > 0
         ? consistency.gaps.slice(0, 8).map((g) => g.hint ?? `[BRD→${g.to}] ${g.concept}`)
         : [];
     const crossDocumentGaps = consistency.gaps.length > 0 ? consistency.gaps : undefined;
-
-    const parsedSystemSpec =
-      options?.stage?.systemSpecGraph != null
-        ? systemSpecGraphSchema.safeParse(options.stage.systemSpecGraph)
-        : null;
 
     let mddReadinessHints: string[] = [];
     if (parsedSystemSpec?.success) {

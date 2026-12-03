@@ -4,6 +4,14 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+## [v2.2.5] — 2026-12-02
+
+### Fixed — Alineación V2 de completitud de documentos (`Docs %`), «Más métricas» y modal de auditoría MDD
+
+- **Completitud V2 en API (`completeness.util.ts`, `estimation.service.ts`, `estimation.types.ts`):** añadido `computeV2DocumentCompleteness` para proyectos con `Stage.systemSpecGraph` válido, preservando `verdict.components.completeness` como `overall` y puntuando únicamente los artefactos activos en V2 (`mddContent`, `brdContent`, `specContent`, `apiContractsContent`, `infraContent` y `tasksContent`) en lugar de penalizar columnas Markdown V1 vacías; omitido `computeCrossDocumentConsistency` V1 en V2 y añadido `mddQualitySource = "system_spec"`.
+- **UI del taller alineada a V2 (`WorkshopMetricsColumnInner.tsx`, `WorkshopAuditModal.tsx`, `types.ts`, `workshopSemaphoreStatus.ts`):** en proyectos `isV2Compiled`, el acordeón **Más métricas** muestra los 6 artefactos V2 (`MDD (V2)`, `BRD`, `SPEC`, `Contratos`, `Infra`, `Tasks`) y el modal de auditoría muestra `Calidad MDD (45%, grafo V2)` en lugar de `regex`.
+- **Pruebas unitarias:** añadida prueba de `computeV2DocumentCompleteness` en `apps/api/src/modules/ai-analysis/estimation/__tests__/completeness.util.spec.ts`.
+
 ## [v2.2.4] — 2026-12-02
 
 ### Fixed — Preservación de fences `json` en §4 y `gherkin` en §5 durante `repairPastedMarkdown`

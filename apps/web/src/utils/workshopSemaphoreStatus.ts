@@ -6,7 +6,7 @@ export type SemaphoreLiveStatus = "red" | "yellow" | "green";
 /** Campos de métricas en vivo añadidos por el API (`LiveMetricsResult` + auditor). */
 export type LiveMetricsAuditorFields = {
   auditorScore?: number;
-  mddQualitySource?: "auditor" | "regex";
+  mddQualitySource?: "auditor" | "regex" | "system_spec";
 };
 
 export type LiveMetricsWithSemaphore = LiveMetricsResult & {

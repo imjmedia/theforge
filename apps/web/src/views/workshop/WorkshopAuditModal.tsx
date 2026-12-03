@@ -212,7 +212,13 @@ export function WorkshopAuditModal({
                 ) : null}
                 {liveMetrics?.mddQualityScore != null ? (
                   <li>
-                    Calidad MDD (45%{auditorHeadline ? ", Auditor" : ", regex"}):{" "}
+                    Calidad MDD (45%
+                    {auditorHeadline
+                      ? ", Auditor"
+                      : isV2Compiled || liveMetrics.mddQualitySource === "system_spec"
+                        ? ", grafo V2"
+                        : ", regex"}
+                    ):{" "}
                     <span className="font-mono font-medium text-[var(--foreground)]">
                       {liveMetrics.mddQualityScore}%
                     </span>

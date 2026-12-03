@@ -157,11 +157,12 @@ export interface LiveMetricsResult {
   /** @deprecated usar `semaphore.headline` cuando `headlineSource === 'auditor'` */
   auditorScore?: number;
   /**
-   * Origen de `mddQualityScore`: "auditor" (gaps del Auditor LLM vigentes para este contenido) o
-   * "regex" (heurística determinista; el Auditor no evaluó este contenido exacto).
+   * Origen de `mddQualityScore`: "auditor" (gaps del Auditor LLM vigentes para este contenido),
+   * "system_spec" (evaluación determinista del grafo V2 `SystemSpecGraph`) o
+   * "regex" (heurística determinista V1; el Auditor no evaluó este contenido exacto).
    * @deprecated usar `semaphore.headlineSource`
    */
-  mddQualitySource?: "auditor" | "regex";
+  mddQualitySource?: "auditor" | "regex" | "system_spec";
   /** Gaps estructurados BRD→MDD. */
   crossDocumentGaps?: CrossDocumentGap[];
   /** Gate bloqueante de entrega MDD (≥9/10); si ok=false, el semáforo no puede ser verde. */

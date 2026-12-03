@@ -2,9 +2,11 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   computeDocumentCompleteness,
+  computeV2DocumentCompleteness,
   DOC_WEIGHTS,
   MDD_COMPLETENESS_WEIGHT,
 } from "../completeness.util.js";
+import type { SystemSpecGraph } from "@theforge/shared-types";
 
 describe("computeDocumentCompleteness", () => {
   it("returns 100 when all docs have >=300 chars", () => {
@@ -125,5 +127,44 @@ describe("computeDocumentCompleteness: peso del MDD", () => {
   it("el resto se reescala proporcionalmente (BRD conserva la mayor cuota)", () => {
     assert.ok(DOC_WEIGHTS.brdContent > DOC_WEIGHTS.specContent);
     assert.ok(Math.abs(DOC_WEIGHTS.brdContent - 0.22 * 0.7) < 1e-9);
+  });
+});
+
+describe("computeV2DocumentCompleteness", () => {
+  it("preserva el overall del semáforo V2 y puntúa solo artefactos V2 sin penalizar columnas V1 vacías", () => {
+    const spec = {
+      version: "1.0",
+      projectName: "Demo V2",
+      summary: "Resumen",
+      scope: { inScope: ["Auth"], outOfScope: ["Mobile"], actors: [] },
+      stack: { runtime: "node", framework: "nest", database: "postgres", orm: "prisma", frontend: "react" },
+      entities: [{ name: "User", fields: [], relations: [] }],
+      endpoints: [{ method: "GET", path: "/users", authRequired: true }],
+      services: [],
+      screens: [],
+      invariants: [],
+      security: { authStrategy: "JWT", rbacMatrix: [] },
+      infra: { envVars: [{ name: "DATABASE_URL", required: true }], services: [] },
+      adrs: [],
+    } as unknown as SystemSpecGraph;
+
+    const r = computeV2DocumentCompleteness({
+      overall: 100,
+      spec,
+      projectedDocuments: {
+        mddContent: "m".repeat(400),
+        brdContent: "b".repeat(400),
+        specContent: "s".repeat(400),
+      },
+      tasksContent: "",
+    });
+
+    assert.equal(r.overall, 100);
+    assert.equal(r.mddContent, 100);
+    assert.equal(r.brdContent, 100);
+    assert.equal(r.specContent, 100);
+    assert.equal(r.apiContractsContent, 100);
+    assert.equal(r.infraContent, 100);
+    assert.equal(r.tasksContent, 0);
   });
 });

@@ -48,8 +48,8 @@ export interface LiveMetricsResult {
   status: "red" | "yellow" | "green";
   /** Score del Auditor LLM cuando el contenido evaluado coincide con el borrador auditado. */
   auditorScore?: number;
-  /** Origen de la calidad MDD en la métrica integral: Auditor LLM o semáforo regex de respaldo. */
-  mddQualitySource?: "auditor" | "regex";
+  /** Origen de la calidad MDD en la métrica integral: Auditor LLM, grafo V2 (`system_spec`) o semáforo regex V1. */
+  mddQualitySource?: "auditor" | "regex" | "system_spec";
   /** @deprecated Usar mddReadinessHints */
   readinessHints?: string[];
   mddReadinessHints?: string[];

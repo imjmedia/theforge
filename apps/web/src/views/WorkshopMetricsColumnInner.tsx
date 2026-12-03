@@ -1139,18 +1139,28 @@ export function WorkshopMetricsColumnInner({
                       Completitud por documento
                     </p>
                     <div className={cn(WORKSHOP_METRICS_CARD, "max-h-36 space-y-1 overflow-y-auto p-2 text-[11px]")}>
-                      {[
-                        ["brdContent", "BRD"],
-                        ["specContent", "SPEC"],
-                        ["architectureContent", "Arq."],
-                        ["useCasesContent", "Casos"],
-                        ["userStoriesContent", "H.U."],
-                        ["blueprintContent", "BP"],
-                        ["apiContractsContent", "API"],
-                        ["logicFlowsContent", "Flujos"],
-                        ["infraContent", "Infra"],
-                        ["tasksContent", "Tasks"],
-                      ].map(([key, label]) => {
+                      {(isV2Compiled
+                        ? [
+                            ["mddContent", "MDD (V2)"],
+                            ["brdContent", "BRD"],
+                            ["specContent", "SPEC"],
+                            ["apiContractsContent", "Contratos"],
+                            ["infraContent", "Infra"],
+                            ["tasksContent", "Tasks"],
+                          ]
+                        : [
+                            ["brdContent", "BRD"],
+                            ["specContent", "SPEC"],
+                            ["architectureContent", "Arq."],
+                            ["useCasesContent", "Casos"],
+                            ["userStoriesContent", "H.U."],
+                            ["blueprintContent", "BP"],
+                            ["apiContractsContent", "API"],
+                            ["logicFlowsContent", "Flujos"],
+                            ["infraContent", "Infra"],
+                            ["tasksContent", "Tasks"],
+                          ]
+                      ).map(([key, label]) => {
                         const score = (documentCompleteness as unknown as Record<string, number>)[key as string] ?? 0;
                         return (
                           <div key={key} className="flex items-center justify-between gap-2">

@@ -1,3 +1,4 @@
+import { scoreDocumentContent, type PlanningDocuments, type SystemSpecGraph } from "@theforge/shared-types";
 import { PlanningDocumentFields, DocumentCompleteness, DOC_COMPLETE_MIN_LENGTH, DOC_PARTIAL_MIN_LENGTH } from "./estimation.types.js";
 /** Peso del MDD en la completitud: es el documento central de la etapa (antes 0 → un MDD perfecto no sumaba). */
 export const MDD_COMPLETENESS_WEIGHT = 0.3;
@@ -83,4 +84,29 @@ export function computeDocumentCompleteness(docs: PlanningDocumentFields): Docum
 
   result.overall = Math.round(weightedSum * 100);
   return result as DocumentCompleteness;
+}
+
+/**
+ * Construye `DocumentCompleteness` para proyectos V2 gobernados por `SystemSpecGraph`.
+ * Usa el `overall` ya evaluado por el semáforo V2 (`verdict.components.completeness`)
+ * y puntúa solo los artefactos activos en V2 (MDD, BRD, SPEC, Contratos/Infra compilados y Tasks).
+ */
+export function computeV2DocumentCompleteness(params: {
+  overall: number;
+  spec: SystemSpecGraph;
+  projectedDocuments: PlanningDocuments;
+  tasksContent?: string | null;
+}): DocumentCompleteness {
+  const { overall, spec, projectedDocuments, tasksContent } = params;
+  const hasContracts = spec.endpoints.length > 0 || spec.entities.length > 0;
+  const hasInfra = spec.infra.envVars.length > 0 || spec.infra.services.length > 0;
+  return {
+    overall,
+    mddContent: scoreDocumentContent(projectedDocuments.mddContent),
+    brdContent: scoreDocumentContent(projectedDocuments.brdContent),
+    specContent: scoreDocumentContent(projectedDocuments.specContent),
+    apiContractsContent: hasContracts ? 100 : 0,
+    infraContent: hasInfra ? 100 : 0,
+    tasksContent: scoreDocumentContent(projectedDocuments.tasksContent ?? tasksContent),
+  } as DocumentCompleteness;
 }
