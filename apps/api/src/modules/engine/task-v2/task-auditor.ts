@@ -86,7 +86,11 @@ const YELLOW_THRESHOLD = 75;
 export function auditTasks(
   parseResult: TaskParseResult,
   inventory?: DomainInventory | null,
-  opts?: { requireStoryRef?: boolean },
+  opts?: {
+    requireStoryRef?: boolean;
+    /** V2: una dependencia a un ID ausente baja el puntaje pero no bloquea (severity `error`). */
+    lenientDependencies?: boolean;
+  },
 ): TaskAuditResult {
   const errors: TaskAuditError[] = [];
   const warnings: TaskAuditWarning[] = [];
@@ -102,7 +106,7 @@ export function auditTasks(
   }
 
   // 2. Dependencias
-  checkDependencies(tasks, taskIds, errors, warnings);
+  checkDependencies(tasks, taskIds, errors, warnings, opts?.lenientDependencies === true);
 
   // 3. Ciclos
   const cycles = detectCycles(tasks);
@@ -258,6 +262,7 @@ function checkDependencies(
   taskIds: Set<string>,
   errors: TaskAuditError[],
   _warnings: TaskAuditWarning[],
+  lenient = false,
 ): void {
   for (const task of tasks) {
     for (const dep of task.dependencies ?? []) {
@@ -265,7 +270,7 @@ function checkDependencies(
         errors.push({
           taskId: task.id,
           message: `Dependencia inexistente: ${dep} no encontrado en tasks`,
-          severity: "critical",
+          severity: lenient ? "error" : "critical",
           rule: RULES.DEPENDENCIES_EXIST.id,
         });
       }

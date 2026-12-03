@@ -91,4 +91,42 @@ describe("tasks-generation-structure", () => {
     });
     assert.ok(report.gaps.some((g) => /Frontend|superficie web/i.test(g)));
   });
+
+  it("V2 (lenient): rutas fuera de contrato y tareas sin scope son advertencias, no bloquean", () => {
+    const md = [
+      "# Tasks",
+      "## Backend tasks",
+      "---",
+      "id: T-001",
+      "section: Backend",
+      "title: Lista tenants GET /api/v1/tenants",
+      "change_type: create",
+      "---",
+      "- [ ] a",
+      "- [ ] GET /api/v1/inventada",
+      "## Infraestructura tasks",
+      "---",
+      "id: T-002",
+      "section: Infra",
+      "title: Docker",
+      "target_files: [docker-compose.yml]",
+      "change_type: configure",
+      "---",
+      "- [ ] infra",
+    ].join("\n");
+    const strict = evaluateTasksStructure({ tasksMarkdown: md, apiContractsMarkdown: API });
+    const lenient = evaluateTasksStructure({ tasksMarkdown: md, apiContractsMarkdown: API, lenient: true });
+    assert.ok(strict.gaps.some((g) => /Rutas API en Tasks ausentes/.test(g)));
+    assert.equal(strict.ok, false);
+    assert.ok(lenient.softGaps.some((g) => /Rutas API en Tasks ausentes/.test(g)));
+    assert.ok(lenient.softGaps.every((g) => /Rutas API en Tasks ausentes|huérfana/.test(g)));
+  });
+
+  it("V2 (lenient) sigue bloqueando un documento truncado", () => {
+    const md = "# Tasks\n\n---\nid: T-020\ntitle: Incomplete\ntarget_files:\n  - apps/backend/src/application/\n";
+    const report = evaluateTasksStructure({ tasksMarkdown: md, lenient: true });
+    assert.equal(report.ok, false);
+    assert.ok(report.gaps.some((g) => /truncado/i.test(g)));
+    assert.ok(!report.softGaps.some((g) => /truncado/i.test(g)));
+  });
 });

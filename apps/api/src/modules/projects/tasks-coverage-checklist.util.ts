@@ -78,6 +78,12 @@ export function pantallaRouteCoveredInTasks(tasksMarkdown: string, route: string
   });
 }
 
+/** Quita el prefijo global `/api` o `/api/vN`: el contrato puede declarar rutas relativas al montaje. */
+export function stripApiPrefix(path: string): string {
+  const stripped = normalizeApiPath(path).replace(/^\/api(?:\/v\d+)?(?=\/|$)/i, "");
+  return stripped === "" ? "/" : stripped;
+}
+
 function extractTaskApiPaths(tasksMarkdown: string): string[] {
   const paths: string[] = [];
   const re = /\b(GET|POST|PUT|PATCH|DELETE)\s+(\/api\/[^\s`,|]+)/gi;
@@ -95,14 +101,27 @@ function countSectionTasks(tasksMarkdown: string, sectionPattern: RegExp): numbe
   if (count > 0) return count;
 
   const sectionHeader =
-    sectionPattern.source.includes("Testing")
-      ? /^##\s+Testing tasks\b/im
+    sectionPattern.source.includes("testing")
+      ? /^##\s+(?:Testing|QA) tasks\b/im
       : /^##\s+Deploy tasks\b/im;
   if (sectionHeader.test(tasksMarkdown)) {
     const body = tasksMarkdown.split(sectionHeader)[1]?.split(/^##\s+/m)[0] ?? "";
     return (body.match(/^id:\s*T-\d+/gm) ?? []).length;
   }
   return 0;
+}
+
+const INFRA_DEPLOY_TASK_RE =
+  /dockerfile|docker[- ]?compose|\bdeploy|despliegue|dokploy|\bci\s*\/\s*cd\b|pipeline|healthcheck|health check/i;
+
+/** Tareas de la capa Infra que describen despliegue (cuentan como cobertura de Deploy). */
+function countInfraDeployTasks(tasksMarkdown: string): number {
+  const parsed = parseTasksV2(tasksMarkdown);
+  return parsed.tasks.filter(
+    (t) =>
+      /^infra/i.test(t.section?.trim() ?? "") &&
+      INFRA_DEPLOY_TASK_RE.test(`${t.title} ${t.description}`),
+  ).length;
 }
 
 function mddRequiresTestingDeploy(mddMarkdown: string, infraMarkdown?: string | null): {
@@ -137,11 +156,11 @@ export function buildTasksCoverageChecklist(params: {
     }
   }
 
-  const contractPathSet = new Set(contractEndpoints.map((e) => normalizeApiPath(e.path)));
+  const contractPathSet = new Set(contractEndpoints.map((e) => stripApiPrefix(e.path)));
   const driftEndpoints: string[] = [];
   if (contractPathSet.size > 0) {
     for (const path of extractTaskApiPaths(tasksMarkdown)) {
-      if (!contractPathSet.has(path)) driftEndpoints.push(path);
+      if (!contractPathSet.has(stripApiPrefix(path))) driftEndpoints.push(path);
     }
   }
 
@@ -155,10 +174,14 @@ export function buildTasksCoverageChecklist(params: {
   }
 
   const req = mddRequiresTestingDeploy(params.mddMarkdown ?? "", params.infraMarkdown);
-  const hasTestingSection = /^##\s+Testing tasks\b/im.test(tasksMarkdown);
-  const hasDeploySection = /^##\s+Deploy tasks\b/im.test(tasksMarkdown);
-  const testingTaskCount = countSectionTasks(tasksMarkdown, /^testing$/i);
-  const deployTaskCount = countSectionTasks(tasksMarkdown, /^deploy$/i);
+  // El redactor emite `## QA tasks` para la capa QA: equivale a la sección de Testing.
+  const hasTestingSection = /^##\s+(?:Testing|QA)\s+tasks\b/im.test(tasksMarkdown);
+  const testingTaskCount = countSectionTasks(tasksMarkdown, /^(?:testing|qa)$/i);
+  // Deploy: sección propia, o tareas de despliegue dentro de la capa Infra (Dockerfile, compose, CI/CD).
+  const infraDeployCount = countInfraDeployTasks(tasksMarkdown);
+  const deployTaskCount = countSectionTasks(tasksMarkdown, /^deploy$/i) + infraDeployCount;
+  const hasDeploySection =
+    /^##\s+Deploy tasks\b/im.test(tasksMarkdown) || infraDeployCount > 0;
 
   return {
     contractEndpoints,
@@ -194,13 +217,13 @@ export function formatTasksCoverageChecklistGaps(checklist: TasksCoverageCheckli
     );
   }
   if (checklist.requiresTestingSection && !checklist.hasTestingSection) {
-    gaps.push("Falta sección canónica ## Testing tasks.");
+    gaps.push("Falta sección de pruebas: ## QA tasks (o ## Testing tasks) con tareas section: QA.");
   }
   if (checklist.requiresTestingSection && checklist.hasTestingSection && checklist.testingTaskCount === 0) {
-    gaps.push("## Testing tasks existe pero no hay tareas con section: Testing.");
+    gaps.push("La sección de pruebas existe pero no hay tareas con section: QA (o Testing).");
   }
   if (checklist.requiresDeploySection && !checklist.hasDeploySection) {
-    gaps.push("Falta sección canónica ## Deploy tasks.");
+    gaps.push("Falta cobertura de despliegue: ## Deploy tasks o tareas Infra de Dockerfile/compose/CI.");
   }
   if (checklist.requiresDeploySection && checklist.hasDeploySection && checklist.deployTaskCount === 0) {
     gaps.push("## Deploy tasks existe pero no hay tareas con section: Deploy.");

@@ -35,6 +35,20 @@ export type TasksLlmAuditorOutput = z.infer<typeof tasksLlmAuditorOutputSchema>;
 /** Umbral del Auditor LLM de Tasks (más estricto que cascada genérica). */
 export const TASKS_LLM_AUDITOR_PASS_THRESHOLD = 92;
 
+/**
+ * Umbral del Auditor LLM en V2. El documento se compila de un SystemSpecGraph ya validado y el
+ * auditor juzga prosa de tareas; 92 es inalcanzable en la práctica (GhostDoc sacó 58 con
+ * determinístico 95). El resto de gates determinísticos siguen aplicando.
+ */
+export const TASKS_LLM_AUDITOR_PASS_THRESHOLD_V2 = 75;
+
+/** Umbral aplicable del Auditor LLM según el motor de spec del proyecto. */
+export function resolveTasksLlmAuditorThreshold(specEngineVersion?: "V1" | "V2" | null): number {
+  return specEngineVersion === "V2"
+    ? TASKS_LLM_AUDITOR_PASS_THRESHOLD_V2
+    : TASKS_LLM_AUDITOR_PASS_THRESHOLD;
+}
+
 /** Máximo de ciclos de reparación tras fallo de gates. */
 export const TASKS_PIPELINE_MAX_REPAIRS = 2;
 

@@ -15,6 +15,8 @@ export { extractPantallaRoutes };
 export type TasksStructuralReport = {
   ok: boolean;
   gaps: string[];
+  /** Brechas que no bloquean en modo `lenient` (V2): se reportan como advertencia. */
+  softGaps: string[];
   yamlTaskIds: number;
   parsedTaskCount: number;
   frontendTaskCount: number;
@@ -78,6 +80,9 @@ function countFrontendTasks(markdown: string): number {
   return 0;
 }
 
+/** Brechas tolerables en V2: el LLM del redactor las corrige mejor en una pasada de refinamiento. */
+const SOFT_STRUCTURE_GAP_RE = /^Rutas API en Tasks ausentes|tarea\(s\) huérfana\(s\)/;
+
 export function evaluateTasksStructure(params: {
   tasksMarkdown: string;
   uiScreensMarkdown?: string | null;
@@ -85,6 +90,8 @@ export function evaluateTasksStructure(params: {
   mddMarkdown?: string | null;
   blueprintMarkdown?: string | null;
   infraMarkdown?: string | null;
+  /** V2: rutas fuera de contrato y tareas sin scope son advertencias, no bloqueos. */
+  lenient?: boolean;
 }): TasksStructuralReport {
   const tasksMarkdown = (params.tasksMarkdown ?? "").trim();
   const gaps: string[] = [];
@@ -152,9 +159,11 @@ export function evaluateTasksStructure(params: {
     );
   }
 
+  const softGaps = params.lenient ? gaps.filter((g) => SOFT_STRUCTURE_GAP_RE.test(g)) : [];
   return {
-    ok: gaps.length === 0,
+    ok: gaps.length - softGaps.length === 0,
     gaps,
+    softGaps,
     yamlTaskIds,
     parsedTaskCount,
     frontendTaskCount,
