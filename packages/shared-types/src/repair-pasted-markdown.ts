@@ -378,7 +378,10 @@ export function repairStackedCodeFences(text: string): string {
   out = out.replace(/(\n```env\n[\s\S]*?\n```)\s*\n```env\n/gi, "$1\n");
   out = out.replace(/\n```\s*\n\n```json/g, "\n\n```json");
   out = out.replace(/\n```\s*\n\n```env/g, "\n\n```env");
-  out = out.replace(/^```\s*\n(\*\*Response)/gim, "$1");
+  out = out.replace(/^```\s*\n(\*\*Response)/gim, (match, label: string, offset: number) => {
+    if (openFenceLangBeforeCloseLine(out, offset) != null) return match;
+    return label;
+  });
   out = out.replace(/(\*\*Response \d+:\*\*)\s*\n+```\s*\n+(?=\{)/gi, "$1\n\n```json\n");
   out = out.replace(/(\*\*Response \d+:\*\*)\s*\n+```\s*\n+```json/gi, "$1\n\n```json");
   out = out.replace(/\n\}\s*\n```\s*\n/g, (match, offset) => {
@@ -1043,9 +1046,24 @@ export function repairGluedApiContractLines(text: string): string {
 export function repairOrphanBracesInContratos(text: string): string {
   const lines = text.split("\n");
   const out: string[] = [];
+  let inFence = false;
   let i = 0;
   while (i < lines.length) {
     const t = lines[i]!.trim();
+    if (inFence) {
+      out.push(lines[i]!);
+      if (/^```\s*$/.test(t)) {
+        inFence = false;
+      }
+      i++;
+      continue;
+    }
+    if (/^```[a-zA-Z0-9_-]+/.test(t)) {
+      inFence = true;
+      out.push(lines[i]!);
+      i++;
+      continue;
+    }
     const next = (lines[i + 1] ?? "").trim();
     // "}**Label:**" ya manejado por repairGluedApiContractLines
     // "}\n```json" → remove lone "}"

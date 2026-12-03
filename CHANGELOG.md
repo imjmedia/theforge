@@ -4,6 +4,13 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+## [v2.2.4] — 2026-12-02
+
+### Fixed — Preservación de fences `json` en §4 y `gherkin` en §5 durante `repairPastedMarkdown`
+
+- **Reparador de contratos (`packages/shared-types/src/repair-pasted-markdown.ts`):** `repairOrphanBracesInContratos` ahora rastrea `inFence` para no eliminar llaves `}` ni cierres ```` ``` ```` dentro de bloques `json` válidos antes de `**Response body:**`; `repairStackedCodeFences` verifica `openFenceLangBeforeCloseLine` antes de eliminar ```` ``` ```` previos a `**Response`, evitando corrupción en cascada de los bloques `json` de `§4` y `gherkin` de `§5` en MDDs compilados v2.
+- **Pruebas de regresión:** añadidas en `repair-pasted-markdown.spec.ts` y `mdd-v2-compiled-persist.spec.ts`.
+
 ## [v2.2.3] — 2026-12-02
 
 ### Fixed — Paridad V2 del desglose del semáforo MDD y compilación de §1, §4 y auditoría forense §3/§6

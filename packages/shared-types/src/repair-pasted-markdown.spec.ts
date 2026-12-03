@@ -568,4 +568,40 @@ describe("repairPastedMarkdown conserva la llave final de un fence prisma", () =
     const out = repairPastedMarkdown(md);
     assert.match(out, /@@map\("b"\)\n\}\n```/);
   });
+
+  it("conserva los cierres } y ``` de Request body / Response body en §4 sin romper fences gherkin en §5", () => {
+    const md = [
+      "## 4. Contratos de API",
+      "",
+      "#### POST /api/v1/auth/register",
+      "",
+      "**Request body:**",
+      "",
+      "```json",
+      "{",
+      '  "email": "user@example.com"',
+      "}",
+      "```",
+      "",
+      "**Response body:**",
+      "",
+      "```json",
+      "{",
+      '  "id": "00000000-0000-4000-8000-000000000001"',
+      "}",
+      "```",
+      "",
+      "## 5. Lógica y Edge Cases",
+      "",
+      "```gherkin",
+      "Given A When B Then C",
+      "```",
+      "",
+    ].join("\n");
+    const out = repairPastedMarkdown(md);
+    assert.equal((out.match(/```/g) ?? []).length, 6);
+    assert.match(out, /"email": "user@example\.com"\n\}\n```/);
+    assert.match(out, /\*\*Response body:\*\*\n+```json\n\{\n\s+"id":/);
+    assert.match(out, /```gherkin\nGiven A When B Then C\n```/);
+  });
 });
