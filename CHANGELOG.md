@@ -4,6 +4,25 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Fixed — Vista unificada de Casos de Uso e Historias de Usuario (V2)
+
+- **Compilador (`apps/api/src/modules/projects/v2-commercial-views.util.ts`):** los roles de los endpoints se normalizan contra los actores declarados (`anonimo` → **Anónimo**, agregado a Actores si no existía); las HU ya no usan siempre el primer actor: se deriva de la pantalla (pública → Anónimo o «Sin grupo reconocido» en pantallas de acceso denegado; `/admin/*` → Administrador; el resto, el rol de menor privilegio de los endpoints de sus entidades); la descripción de la pantalla pasa a línea `Descripción` en lugar de «para …».
+- **Añadido:** línea `Errores HTTP` por CU; casos de uso de sistema `CU-S##` (actor **Sistema**) por cada servicio `worker_queue`; sección de procesos automáticos tomada de ADRs (job, cron, barrido, archivado, re-envoltura); sección **Trazabilidad** con los CU sin HU asociada.
+- **Pruebas:** nuevo caso en `v2-commercial-views.util.spec.ts`.
+- **Los ADR `evento-*` ya no cuentan como procesos automáticos** en los CU (`partitionAdrsAndEvents`).
+
+### Fixed — SPEC y MDD compilados (V2)
+
+- **Eventos de dominio en su propia sección (`packages/shared-types/src/system-spec/adr-events.ts`, `compile-spec-markdown.ts`):** los ADR con id `evento-*` salían mezclados con las decisiones de arquitectura y con las etiquetas «Decisión/Justificación». SPEC y MDD ahora los separan en **Eventos de Dominio** (en la SPEC con Productor, Consumidores y Carga). No cambia el esquema ni el prompt del arquitecto: se mantiene la convención `evento-<nombre>`.
+- **SPEC más completa:** añadidas las secciones **Módulos y Contextos**, **Glosario de Dominio** y **Supuestos y Decisiones Abiertas** (supuestos, oraciones «pendiente / por confirmar» y referencias `UAT-nn` / `R-nn` que el grafo no define).
+- **MDD §6 (`cross-consistency.ts`):** `ensureSecurityLockoutInSection6` ya no inyecta «Bloqueo de cuenta tras 5 intentos fallidos…» cuando la autenticación es delegada (OIDC/SSO/SAML/IdP) y deja de dispararse por la palabra «fallos» de otros contextos (p. ej. fallos de borrado).
+- **Pruebas:** casos nuevos en `compilers.spec.ts` y `mdd-sanitize.spec.ts`.
+- **MDD §4 — fences de JSON rotas (`repair-pasted-markdown.ts`):** `repairLooseJsonBlocks` solo miraba la línea anterior para saber si estaba dentro de una fence; la `{` de un objeto dentro de un array (`"categorias": [` + `{`) se tomaba como JSON suelto y partía el bloque, dejando `PUT /admin/configuracion/pii` y `PUT /admin/configuracion/limites` con fences y llaves corruptas. Ahora lleva el estado de fence.
+- **DDL — tipos parametrizados (`compile-sql-ddl.ts`):** `VARCHAR(45)`, `VARCHAR(512)`, `CHAR(n)`, `DECIMAL(p,s)`/`NUMERIC(p,s)` y `TIMESTAMP WITH TIME ZONE` caían a `VARCHAR(255)`; ahora se respetan.
+- **Catálogo de errores (`error-catalog.ts`, `compile-spec-markdown.ts`):** SPEC (`## Catálogo de Errores`) y MDD §5 (`### Catálogo de Errores`) listan los códigos (`OIDC_STATE_INVALIDO`, `PDF_SIN_CAPA_TEXTO`, `LIMITE_DE_USO_EXCEDIDO`…) con su HTTP y la invariante de origen, extraídos de invariantes, endpoints y notas de seguridad; se excluyen las variables de entorno. Los mensajes es-MX quedan marcados «Por definir».
+- **Brechas de preparación (`implementation-readiness.ts`):** dos chequeos deterministas nuevos. (a) Un `GET` que devuelve datos sin campo en su entidad destino, o un sub-recurso tipo informe/reporte sin columna donde persistirse (caso `informe-alcance`). (b) Una regla RBAC con `read` sobre un recurso que ningún `GET` expone (caso `clave_maestra`).
+- **Pruebas:** nuevo `implementation-readiness.spec.ts`; el grafo de muestra de `system-spec-graph.spec.ts` incorpora su `GET /api/invoices`, que el RBAC ya exigía.
+
 ## [v2.2.5] — 2026-12-02
 
 ### Fixed — Alineación V2 de completitud de documentos (`Docs %`), «Más métricas» y modal de auditoría MDD

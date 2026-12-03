@@ -947,10 +947,13 @@ export function repairLooseJsonBlocks(text: string): string {
   const lines = text.split("\n");
   const out: string[] = [];
   let i = 0;
+  let inFence = false;
   while (i < lines.length) {
     const t = (lines[i] ?? "").trim();
     const prev = (lines[i - 1] ?? "").trim();
-    if (t === "{" && !prev.match(/^```/)) {
+    if (/^```/.test(t)) inFence = !inFence;
+    // Dentro de una fence abierta (p. ej. `{` interna de un array de objetos) no hay JSON suelto.
+    if (!inFence && t === "{" && !prev.match(/^```/)) {
       const block: string[] = [lines[i]!];
       let j = i + 1;
       let depth = (t.match(/{/g) ?? []).length - (t.match(/}/g) ?? []).length;

@@ -1848,6 +1848,26 @@ Docker.
     assert.ok(out.includes(SECURITY_LOCKOUT_DEFAULT_PARAGRAPH));
   });
 
+  it("no inyecta bloqueo de cuenta cuando la autenticación es delegada (OIDC/SSO) ni por «fallos» de otra índole", () => {
+    const draft = `# MDD
+
+## 5. Lógica y Edge Cases
+
+Tras tres fallos en la misma ejecución, estadoBorrado pasa a fallido.
+
+## 6. Seguridad
+
+OIDC Login contra el SSO corporativo con sesión opaca.
+
+## 7. Infraestructura
+
+Docker.
+`;
+    assert.equal(ensureSecurityLockoutInSection6(draft), draft);
+    const withAttempts = draft.replace("Tras tres fallos en la misma ejecución", "Los intentos fallidos de login se registran");
+    assert.equal(ensureSecurityLockoutInSection6(withAttempts), withAttempts);
+  });
+
   it("no duplica si §6 ya define intentos", () => {
     const draft = `# MDD
 

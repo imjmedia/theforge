@@ -12,3 +12,5 @@ export * from "./pag-to-seed-spec.js";
 export * from "./merge-locked-spec.js";
 export * from "./implementation-readiness.js";
 export * from "./spec-delta.js";
+export * from "./adr-events.js";
+export * from "./error-catalog.js";
