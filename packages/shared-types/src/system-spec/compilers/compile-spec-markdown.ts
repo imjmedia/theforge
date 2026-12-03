@@ -84,6 +84,50 @@ function sampleFromEntity(entity: PagEntity, mode: "request" | "response"): Reco
  * Compila `SPEC.md` v2 conciso: visión, alcance In/Out-of-Scope, actores, stack fijado,
  * ADRs, invariantes + Gherkin, matriz RBAC, envVars y punteros a `contracts/` sin repetir DDL/OpenAPI.
  */
+/** Carpeta raíz del backend según el runtime declarado (convención: `app/` en Python, `src/` en el resto). */
+function backendRootFor(runtime: string): string {
+  return /python/i.test(runtime) ? "app" : "src";
+}
+
+/**
+ * Árbol de carpetas sugerido, derivado de las capas de los módulos. El grafo no define rutas: es una
+ * convención por capa (módulos, workers, integraciones, superficies web), no un contrato.
+ * Sustituye lo único propio que aportaba el Blueprint de V1.
+ */
+function compileSuggestedFolderStructure(spec: SystemSpecGraph): string[] {
+  const names = (layer: string) => spec.services.filter((s) => s.layer === layer).map((s) => sanitizeCell(s.name));
+  const groups: Array<{ dir: string; items: string[] }> = [
+    { dir: "modules", items: names("backend_module") },
+    { dir: "workers", items: names("worker_queue") },
+    { dir: "integrations", items: names("gateway") },
+  ].filter((g) => g.items.length > 0);
+  const frontends = names("frontend_surface");
+  if (groups.length === 0 && frontends.length === 0) return [];
+
+  const tree: string[] = [];
+  if (groups.length > 0) {
+    tree.push(`${backendRootFor(spec.stack.runtime)}/`);
+    groups.forEach((g, gi) => {
+      const lastGroup = gi === groups.length - 1;
+      tree.push(`${lastGroup ? "└──" : "├──"} ${g.dir}/`);
+      const pad = lastGroup ? "    " : "│   ";
+      g.items.forEach((name, i) => tree.push(`${pad}${i === g.items.length - 1 ? "└──" : "├──"} ${name}/`));
+    });
+  }
+  frontends.forEach((name) => tree.push(`${name}/`));
+
+  return [
+    "",
+    "### Estructura de carpetas sugerida",
+    "",
+    "> Derivada de las capas de los módulos; el grafo no define rutas. Es una convención sugerida, ajústala al stack.",
+    "",
+    "```text",
+    ...tree,
+    "```",
+  ];
+}
+
 export function compileSystemSpecToSpecMd(spec: SystemSpecGraph): string {
   const adapter = resolveOrmAdapter(spec.stack?.orm);
   const lines: string[] = [
@@ -158,6 +202,7 @@ export function compileSystemSpecToSpecMd(spec: SystemSpecGraph): string {
     for (const svc of spec.services) {
       lines.push(`| \`${sanitizeCell(svc.name)}\` | \`${svc.layer}\` | ${sanitizeCell(svc.dependencies.join(", ") || "—")} |`);
     }
+    lines.push(...compileSuggestedFolderStructure(spec));
   }
 
   if (spec.entities.length > 0) {

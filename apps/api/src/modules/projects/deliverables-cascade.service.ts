@@ -85,6 +85,8 @@ import type { DomainInventory } from "@theforge/shared-types";
 export type DeliverablesCascadeProgress = {
   step: string;
   completedSteps: string[];
+  /** Pasos que no se generaron (p. ej. bloqueados por el preflight); no cuentan como completados. */
+  skippedSteps?: string[];
   index: number;
   total: number;
 };
@@ -343,6 +345,7 @@ export class DeliverablesCascadeService {
 
     let completedCount = 0;
     const completedSteps: string[] = [];
+    const skippedSteps: string[] = [];
     let progressChain = Promise.resolve();
     const emitProgress = (payload: DeliverablesCascadeProgress) => {
       progressChain = progressChain.then(() => {
@@ -360,25 +363,29 @@ export class DeliverablesCascadeService {
       return emitProgress({
         step: progressKey,
         completedSteps: [...completedSteps],
+        skippedSteps: [...skippedSteps],
         index: completedCount,
         total,
       });
     };
-    const reportProgress = (step: DeliverableWaveStep) => {
+    const reportProgress = (step: DeliverableWaveStep, skipped = false) => {
       const progressKey =
         step === "ui_screens_sync"
           ? "ui_screens_sync"
           : step === DELIVERABLE_DESIGN_SCREENS_RENDER_STEP
             ? "design_screens_render"
             : step;
-      completedSteps.push(progressKey);
+      // Un paso saltado avanza el contador (la cascada sigue) pero no cuenta como completado.
+      if (skipped) skippedSteps.push(progressKey);
+      else completedSteps.push(progressKey);
       completedCount++;
       this.logger.log(
-        `[Cascade] Paso ${progressKey} completado (${completedCount}/${flatSteps.length})`,
+        `[Cascade] Paso ${progressKey} ${skipped ? "saltado" : "completado"} (${completedCount}/${flatSteps.length})`,
       );
       return emitProgress({
         step: progressKey,
         completedSteps: [...completedSteps],
+        skippedSteps: [...skippedSteps],
         index: completedCount - 1,
         total,
       });
@@ -398,6 +405,7 @@ export class DeliverablesCascadeService {
 
       await Promise.allSettled(
         wave.map(async (step: DeliverableWaveStep) => {
+          let stepSkipped = false;
           try {
             throwIfAborted();
             await reportStepActive(step);
@@ -418,8 +426,9 @@ export class DeliverablesCascadeService {
             const message = e instanceof Error ? e.message : "Error desconocido";
             this.logger.warn(`[Cascade] Paso ${step} saltado: ${message}.`);
             errors.push({ step, error: message });
+            stepSkipped = true;
           }
-          await reportProgress(step);
+          await reportProgress(step, stepSkipped);
         }),
       );
       await progressChain;
@@ -444,6 +453,7 @@ export class DeliverablesCascadeService {
     onProgress?.({
       step: "post_pass_w4",
       completedSteps: [...completedSteps],
+      skippedSteps: [...skippedSteps],
       index: completedCount,
       total,
     });
@@ -451,12 +461,16 @@ export class DeliverablesCascadeService {
     const circuitBreaker = new CascadeCircuitBreaker();
 
     throwIfAborted();
-    await this.runCascadePostPassRetry(projectId, circuitBreaker, options?.signal).catch((err) => {
-      if (err instanceof Error && err.message.includes("Cancelado por el usuario")) throw err;
-      this.logger.warn(
-        `[Cascade] post-pass W4: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    });
+    // V2 no usa Arquitectura/Flujos/API como entregables de oleada: el post-pase W4 los regeneraría
+    // con LLM (y agotaría el presupuesto de reintentos antes del retry de Tasks). Igual que en delta.
+    if (project.specEngineVersion !== "V2") {
+      await this.runCascadePostPassRetry(projectId, circuitBreaker, options?.signal).catch((err) => {
+        if (err instanceof Error && err.message.includes("Cancelado por el usuario")) throw err;
+        this.logger.warn(
+          `[Cascade] post-pass W4: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+    }
 
     throwIfAborted();
     await this.runCascadeDeterministicConformancePass(projectId);
@@ -484,7 +498,13 @@ export class DeliverablesCascadeService {
     throwIfAborted();
     await this.syncSemaphoreAfterCascade(projectId);
 
-    onProgress?.({ step: "done", completedSteps: [...completedSteps], index: total - 1, total });
+    onProgress?.({
+      step: "done",
+      completedSteps: [...completedSteps],
+      skippedSteps: [...skippedSteps],
+      index: total - 1,
+      total,
+    });
     if (errors.length > 0) {
       this.logger.warn(
         `[Cascade] Completada con ${errors.length}/${total} paso(s) saltado(s): ${errors.map((e) => `${e.step}: ${e.error}`).join("; ")}`,
@@ -784,6 +804,9 @@ export class DeliverablesCascadeService {
   /** Alineación determinista API/Blueprint/Flujos al MDD (sin LLM). */
   private async runCascadeDeterministicConformancePass(projectId: string): Promise<void> {
     const project = await loadAccessibleProjectWithStages(this.prisma, projectId);
+    // V2: Blueprint/API/Flujos/Infra no son entregables; parcharlos con relleno «completado
+    // automáticamente» solo ensucia documentos que ni se usan ni se generan.
+    if (project.specEngineVersion === "V2") return;
     const mdd = buildConstitutionMarkdown(project);
     if (!mdd.trim()) return;
 
@@ -819,6 +842,9 @@ export class DeliverablesCascadeService {
       await this.runCascadeDeterministicConformancePass(projectId);
 
       const project = await this.projects.findOne(projectId);
+      // V2: el contrato, la infra y el blueprint se compilan del SystemSpecGraph; los chequeos de
+      // conformidad de V1 no aplican y su reintento regeneraría esos documentos con LLM.
+      if (project.specEngineVersion === "V2") return;
       const skipDesignFirstApiLlm = project.projectType === "DESIGN_FIRST";
       const mdd = buildConstitutionMarkdown(project);
       if (!mdd.trim()) return;

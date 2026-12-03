@@ -123,6 +123,23 @@ describe("domain-inventory + cascade-accuracy", () => {
     assert.ok(neutral.score >= withPenalty.score);
   });
 
+  it("DocAccuracy V2 (skipCommercialViews) no puntúa C7/C8 ni topa el máximo en 80", () => {
+    const base = {
+      mddMarkdown: "## 1.\n\n" + "x".repeat(200),
+      specMarkdown: "# Spec\n\n" + "z".repeat(120),
+      apiContractsMarkdown: "# API\n\n" + "a".repeat(120),
+      uiScreensMarkdown: "",
+      uiScreensRequired: false,
+    };
+    const v1 = computeDocAccuracy(base);
+    const v2 = computeDocAccuracy({ ...base, skipCommercialViews: true });
+    assert.ok(v1.components.some((c) => c.id === "C7_useCases"));
+    assert.ok(v1.components.some((c) => c.id === "C8_userStories"));
+    assert.equal(v2.components.some((c) => c.id === "C7_useCases" || c.id === "C8_userStories"), false);
+    // CU/HU ausentes valen 0 en V1 (restan 20 puntos); en V2 el puntaje se normaliza sin ellos.
+    assert.ok(v2.score > v1.score);
+  });
+
   it("computeCascadeAccuracy hardGateBlocked when env enabled and scores low", () => {
     const report = computeCascadeAccuracy({
       brdMarkdown: DORIS_BRD_SNIPPET,

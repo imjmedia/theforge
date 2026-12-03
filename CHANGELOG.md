@@ -4,6 +4,37 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Changed — V2 sin Blueprint
+
+- **Decisión:** Blueprint no es entregable de V2. Su contenido está en la SPEC (stack, dependencias) y en el MDD (§2, §3); lo único propio era el árbol de carpetas, que ahora se compila en la SPEC.
+- **`compile-spec-markdown.ts`:** nueva sección «Estructura de carpetas sugerida» dentro de «Módulos y Contextos», derivada de las capas de los módulos (convención por capa; `app/` en Python, `src/` en otro caso). Prueba en `compilers.spec.ts`.
+- **`conformance-gaps.ts` (V2):** la auditoría reporta `[Tasks] Falta Tasks…` cuando el entregable núcleo no existe (antes un V2 sin `tasks` salía VERDE sin brechas). Prueba en `conformance-gaps-v2.spec.ts`.
+- **`project-semaphore-composite.util.ts`:** en V2 un Blueprint heredado no cuenta en el puntaje de consistencia.
+- **`deliverables-cascade.service.ts`:** el pase determinista de conformidad (que inyectaba «Completado automáticamente (conformidad)» en Blueprint/API) se omite en V2. **`project-deliverable-generators.service.ts`:** `api_contracts` ya no antepone un Blueprint en V2. Prueba en `deliverables-cascade.repair.spec.ts` con control V1.
+- **Sin cambio a propósito:** la migración V1→V2 y el clonado conservan el Blueprint existente (la migración declara que los documentos que V2 oculta «se conservan en BD» para el rollback). El Blueprint ya guardado en proyectos V2 no se borra.
+- **Docs:** `docs/v2/ENTREGABLES-Y-HANDOFF-V2.md` (sección «Qué ya no genera ni exige V2»).
+
+### Fixed — Cascada V2: el post-pase W4 y la conformidad regeneraban documentos V1
+
+- **`deliverables-cascade.service.ts`:** en la cascada principal el post-pase W4 (`runCascadePostPassRetry`) corría sin guardia V2 y regeneraba con LLM Arquitectura, Flujos y API (la variante delta ya lo omitía en V2). En una corrida real sobre un proyecto V2 reescribió `architectureContent` (37 k → 20 k caracteres) y creó `apiContractsContent` (22 k), y además agotó el presupuesto de reintentos (3/3) antes del retry de `tasks`. Ahora el post-pase se omite en V2, igual que en delta.
+- **`runCascadeConformanceRetry`:** en V2 retorna sin comprobar ni regenerar API/Infra/Blueprint/Flujos (se compilan del `SystemSpecGraph`; sus chequeos son de V1). Cubre cascada y delta.
+- **Pruebas:** `deliverables-cascade.repair.spec.ts` gana un caso con control V1 (confirma que la prueba discrimina) y la aserción V2 (sin reintentos directos; solo `mdd_canonical`/`tasks`). Falla contra el servicio sin el arreglo.
+- **No cubierto:** el bucle de convergencia (`runCascadeConvergenceLoop`) planifica reintentos de documentos V1 con sus brechas; en la prueba V2 no regeneró nada y en la corrida real terminó sin reintentos, pero no se revisó su lógica con V2.
+
+### Fixed — Tasks V2 bloqueado por DocAccuracy y pasos saltados reportados como completados
+
+- **`cascade-accuracy.util.ts`:** nuevo `skipCommercialViews`. En V2 Casos de Uso e Historias son vistas comerciales bajo demanda y no se generan en la cascada, pero el preflight de Tasks no las pasa, así que C7/C8 valían 0 y el puntaje máximo era 80. Con la opción, C7/C8 no se puntúan y el puntaje se normaliza sobre los demás componentes. V1 no cambia. En GhostDoc (V2) el puntaje del preflight pasa de 65 a 82 (el umbral de bloqueo es 70), con el mismo contenido.
+- **`tasks-preflight.util.ts` y `project-deliverable-generators.service.ts`:** activan `skipCommercialViews` cuando `specEngineVersion === "V2"`.
+- **`deliverables-cascade.service.ts`:** un paso saltado (p. ej. `tasks` bloqueado por el preflight) ya no se registra como «completado». Se loguea como «saltado» y se expone en el progreso del job como `skippedSteps` (campo opcional; `completedSteps` solo trae los pasos realmente generados).
+- **Pruebas:** caso nuevo en `cascade-accuracy.util.spec.ts`.
+- **Pendiente:** el preflight de Tasks sigue sin pasar Casos de Uso/Historias en V1 (máximo 80 en ese flujo); no se tocó.
+
+### Fixed — Pantallas (V2): endpoints desde el SystemSpecGraph
+
+- **`ui-screens.service.ts` + `v2-api-contracts-markdown.util.ts`:** en proyectos V2 `apiContractsContent` no se persiste (el contrato se compila desde el `SystemSpecGraph`), así que el plan de pantallas no veía ningún endpoint y la columna «API principal» salía «fuera de alcance v1». Ahora, en V2, los endpoints se toman de `systemSpecGraph.endpoints` de la etapa primaria (con respaldo a `apiContractsContent` si no hay grafo válido). V1 no cambia.
+- **Pruebas:** `v2-api-contracts-markdown.util.spec.ts` (nuevo) y un caso V2 en `ui-screens.service.spec.ts`.
+- **Pendiente:** regenerar Pantallas de los proyectos V2 ya creados (p. ej. GhostDoc (V2)) para que el cambio se refleje; el documento persistido no se actualiza solo.
+
 ### Fixed — Vista unificada de Casos de Uso e Historias de Usuario (V2)
 
 - **Compilador (`apps/api/src/modules/projects/v2-commercial-views.util.ts`):** los roles de los endpoints se normalizan contra los actores declarados (`anonimo` → **Anónimo**, agregado a Actores si no existía); las HU ya no usan siempre el primer actor: se deriva de la pantalla (pública → Anónimo o «Sin grupo reconocido» en pantallas de acceso denegado; `/admin/*` → Administrador; el resto, el rol de menor privilegio de los endpoints de sus entidades); la descripción de la pantalla pasa a línea `Descripción` en lugar de «para …».

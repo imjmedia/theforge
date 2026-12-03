@@ -61,6 +61,8 @@ function createHarness(overrides?: {
   rejectGenerateWith?: string;
   /** `shortTermContext` inicial de la etapa (ruta delta). */
   shortTermContext?: Record<string, unknown>;
+  /** Motor de spec del proyecto (default V1). */
+  specEngineVersion?: "V1" | "V2";
 }) {
   const state = {
     overrides: { ...(overrides ?? {}) } as Record<string, unknown>,
@@ -71,6 +73,10 @@ function createHarness(overrides?: {
       acknowledgeGaps?: boolean;
     }>,
     stageUpdates: [] as string[],
+    /** Regeneraciones LLM directas del post-pase W4 / conformidad (no pasan por `generateDocument`). */
+    directRetries: [] as string[],
+    /** Campos parchados vía `projects.update` (pase determinista de conformidad). */
+    patchedFields: [] as string[],
     uiScreensSynced: 0,
     semaphoreSynced: 0,
     /** Contexto persistido de la etapa (lo que vería `findUnique`/`update`). */
@@ -85,6 +91,7 @@ function createHarness(overrides?: {
     name: "Demo",
     complexity: ComplexityLevel.HIGH,
     projectType: "NEW",
+    specEngineVersion: overrides?.specEngineVersion ?? "V1",
     dbgaContent:
       "dbgaContent" in live()
         ? live().dbgaContent
@@ -156,7 +163,10 @@ function createHarness(overrides?: {
   const projects = {
     findOne: async () => makeProject(),
     assertDeliverablesAllowed: async () => undefined,
-    update: async () => makeProject(),
+    update: async (_id: string, patch?: Record<string, unknown>) => {
+      state.patchedFields.push(...Object.keys(patch ?? {}));
+      return makeProject();
+    },
     generateDocument: async (
       kind: string,
       _projectId: string,
@@ -171,6 +181,20 @@ function createHarness(overrides?: {
       overrides?.onGenerate?.(kind, state);
     },
   };
+
+  (projects as Record<string, unknown>).runPostRegenSddConflictSurfacing = async () => undefined;
+  for (const [method, label] of [
+    ["generateLogicFlows", "logic_flows"],
+    ["generateArchitecture", "architecture"],
+    ["generateApiContracts", "api_contracts"],
+    ["generateBlueprint", "blueprint"],
+    ["generateInfra", "infra"],
+    ["generateTasks", "tasks"],
+  ] as const) {
+    (projects as Record<string, unknown>)[method] = async () => {
+      state.directRetries.push(label);
+    };
+  }
 
   const uiScreens = {
     syncUiScreens: async () => {
@@ -495,4 +519,30 @@ test("generateDeliverablesDelta limpia pendingCascadeDelta sin pisar el semaphor
   assert.equal(state.dbContext?.pendingCascadeDelta, null);
   assert.deepEqual(state.dbContext?.semaphoreSync, { version: 1, inputsHash: "nuevo" });
   assert.equal(state.dbContext?.otro, 1);
+});
+
+test("cascada V2: el post-pase W4 y el reintento de conformidad no regeneran documentos V1", async () => {
+  // API desalineada del MDD y tasks pobres: en V1 esto dispara reintentos LLM dirigidos.
+  const bad = {
+    apiContractsContent: "# API\nsin endpoints reconocibles\n" + "x".repeat(120),
+    tasksContent: "# Tasks\n- tarea genérica\n" + "x".repeat(120),
+  };
+  const v1 = createHarness({ ...bad, specEngineVersion: "V1" });
+  await runWithRequestUserAsync("user-1", () => v1.service.generateDeliverablesCascade("proj-1"));
+  assert.ok(
+    v1.state.directRetries.length > 0,
+    "control: en V1 la cascada sí reintenta artefactos (si no, esta prueba no discrimina)",
+  );
+  assert.ok(v1.state.patchedFields.length > 0, "control: en V1 el pase determinista sí parcha derivados");
+
+  const v2 = createHarness({ ...bad, specEngineVersion: "V2" });
+  await runWithRequestUserAsync("user-1", () => v2.service.generateDeliverablesCascade("proj-1"));
+  assert.deepEqual(v2.state.directRetries, []);
+  // El pase determinista tampoco parcha Blueprint/API/Flujos/Infra en V2.
+  assert.deepEqual(v2.state.patchedFields, []);
+  const kinds = v2.state.generatedDocs.map((d) => d.kind);
+  assert.ok(
+    kinds.every((k) => k === "mdd_canonical" || k === "tasks"),
+    `V2 solo genera su núcleo (mdd_canonical, tasks); generó: ${kinds.join(", ")}`,
+  );
 });

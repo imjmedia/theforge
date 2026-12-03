@@ -32,6 +32,12 @@ export interface CascadeAccuracyInput {
   hardGateEnabled?: boolean;
   /** Cuando false (p. ej. sin `hasUxTeam`), pantallas vacías no penalizan C4. Default true. */
   uiScreensRequired?: boolean;
+  /**
+   * V2: Casos de Uso e Historias son vistas comerciales bajo demanda y no se generan en la
+   * cascada. Con `true`, C7/C8 no se puntúan y el puntaje se normaliza sobre los demás
+   * componentes; si no, su ausencia restaba 20 puntos y el máximo alcanzable era 80.
+   */
+  skipCommercialViews?: boolean;
 }
 
 function weightedScore(components: AccuracyComponentScore[]): number {
@@ -265,8 +271,12 @@ export function computeDocAccuracy(input: CascadeAccuracyInput): DocAccuracyResu
     { id: "C4_screens", weight: 10, score: c4Score, gaps: c4Gaps.slice(0, 8) },
     { id: "C5_cross", weight: 8, score: Math.max(0, c5Score), gaps: c5Gaps },
     { id: "C6_drift", weight: 7, score: c6Score, gaps: c6Gaps },
-    { id: "C7_useCases", weight: 10, score: Math.max(0, c7Score), gaps: c7Gaps },
-    { id: "C8_userStories", weight: 10, score: Math.max(0, c8Score), gaps: c8Gaps },
+    ...(input.skipCommercialViews === true
+      ? []
+      : [
+          { id: "C7_useCases", weight: 10, score: Math.max(0, c7Score), gaps: c7Gaps },
+          { id: "C8_userStories", weight: 10, score: Math.max(0, c8Score), gaps: c8Gaps },
+        ]),
   ];
 
   const score = weightedScore(components);
