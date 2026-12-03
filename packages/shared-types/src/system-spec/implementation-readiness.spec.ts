@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  collectErrorCatalog,
+  collectImplementationReadinessGaps,
+  compileSystemSpecToMdd7Sections,
+  compileSystemSpecToSpecMd,
+  systemSpecGraphSchema,
+} from "./index.js";
+
+const spec = systemSpecGraphSchema.parse({
+  projectName: "Ghost",
+  entities: [
+    {
+      name: "Documento",
+      fields: [
+        { name: "id", type: "uuid" },
+        { name: "estado_procesamiento", type: "string" },
+        { name: "paginas_sin_texto", type: "jsonb" },
+      ],
+    },
+    { name: "LimiteUso", fields: [{ name: "id", type: "int" }, { name: "subidas_por_hora", type: "int" }] },
+    { name: "ClaveMaestra", fields: [{ name: "id", type: "uuid" }, { name: "version", type: "int" }] },
+  ],
+  endpoints: [
+    {
+      path: "/documentos/{id}/estado",
+      method: "GET",
+      targetEntity: "Documento",
+      responseSchema: { type: "object", properties: { estadoProcesamiento: { type: "string" } } },
+    },
+    { path: "/documentos/{id}/informe-alcance", method: "GET", targetEntity: "Documento" },
+    { path: "/admin/configuracion/limites", method: "GET", targetEntity: "LimiteUso" },
+    { path: "/admin/claves-maestras/rotaciones", method: "POST", targetEntity: "ClaveMaestra" },
+  ],
+  invariants: [
+    { id: "inv-a", title: "A", rule: "El callback responde 400 OIDC_STATE_INVALIDO. Usa DB_SERVICE_ROLE." },
+    { id: "inv-b", title: "B", rule: "Un PDF recibe PDF_SIN_CAPA_TEXTO (422) y queda fallido." },
+    { id: "inv-c", title: "C", rule: "Responde 422 CONFIGURACION_LIMITE_INVALIDA; reintento con OIDC_STATE_INVALIDO." },
+  ],
+  security: {
+    rateLimiting: "Respuesta 429 LIMITE_DE_USO_EXCEDIDO con Retry-After.",
+    rbacMatrix: [
+      { role: "Administrador", resource: "documento", actions: ["read"] },
+      { role: "Administrador", resource: "limite_uso", actions: ["read", "update"] },
+      { role: "Administrador", resource: "clave_maestra", actions: ["read", "create"] },
+    ],
+  },
+  infra: { envVars: [{ name: "DB_SERVICE_ROLE", required: true, example: "svc" }] },
+});
+
+describe("brechas de preparación: cobertura de respuestas y RBAC", () => {
+  const gaps = collectImplementationReadinessGaps(spec);
+
+  it("marca el informe persistido sin campo y no marca lo que sí está cubierto", () => {
+    const g = gaps.filter((x) => x.refs.includes("GET /documentos/{id}/informe-alcance"));
+    assert.equal(g.length, 1);
+    assert.equal(g[0]!.severity, "medium");
+    assert.ok(!gaps.some((x) => x.refs.includes("GET /documentos/{id}/estado")));
+  });
+
+  it("marca RBAC read sin GET y respeta recursos con GET (por entidad o por ruta)", () => {
+    const rbac = gaps.filter((x) => x.area === "rbac");
+    assert.equal(rbac.length, 1);
+    assert.deepEqual(rbac[0]!.refs, ["clave_maestra"]);
+  });
+});
+
+describe("catálogo de errores determinista", () => {
+  it("extrae códigos con HTTP, sin variables de entorno ni duplicados", () => {
+    const cat = collectErrorCatalog(spec);
+    const by = Object.fromEntries(cat.map((e) => [e.codigo, e]));
+    assert.equal(by["OIDC_STATE_INVALIDO"]!.status, 400);
+    assert.deepEqual(by["OIDC_STATE_INVALIDO"]!.fuentes, ["inv-a", "inv-c"]);
+    assert.equal(by["PDF_SIN_CAPA_TEXTO"]!.status, 422);
+    assert.equal(by["CONFIGURACION_LIMITE_INVALIDA"]!.status, 422);
+    assert.equal(by["LIMITE_DE_USO_EXCEDIDO"]!.status, 429);
+    assert.ok(!by["DB_SERVICE_ROLE"]);
+    assert.equal(cat.length, 4);
+  });
+
+  it("se publica en SPEC y MDD", () => {
+    assert.match(compileSystemSpecToSpecMd(spec), /## Catálogo de Errores[\s\S]*`OIDC_STATE_INVALIDO` \| 400/);
+    assert.match(compileSystemSpecToMdd7Sections(spec), /### Catálogo de Errores[\s\S]*`PDF_SIN_CAPA_TEXTO` \| 422/);
+  });
+});

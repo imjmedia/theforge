@@ -11,7 +11,14 @@ function toSnakeCase(name: string): string {
 }
 
 function mapFieldTypeToSql(field: PagField): string {
-  const t = field.type.trim().toLowerCase();
+  const t = field.type.trim().toLowerCase().replace(/\s+/g, " ");
+  // Tipos parametrizados explícitos: se respetan (antes caían a VARCHAR(255)).
+  const len = /^(varchar|character varying|char|character)\s*\(\s*(\d+)\s*\)$/.exec(t);
+  if (len) return `${len[1] === "varchar" || len[1] === "character varying" ? "VARCHAR" : "CHAR"}(${len[2]})`;
+  const num = /^(?:numeric|decimal)\s*\(\s*(\d+)\s*(?:,\s*(\d+)\s*)?\)$/.exec(t);
+  if (num) return `NUMERIC(${num[1]}, ${num[2] ?? "0"})`;
+  if (t === "smallint") return "SMALLINT";
+  if (t === "timestamp with time zone" || t === "timestamp without time zone") return "TIMESTAMPTZ";
   if (t === "uuid") return "UUID";
   if (t === "int" || t === "integer") return "INTEGER";
   if (t === "bigint") return "BIGINT";

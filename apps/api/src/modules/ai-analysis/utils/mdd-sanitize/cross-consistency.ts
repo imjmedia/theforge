@@ -845,7 +845,13 @@ const LOCKOUT_DETAIL_RE =
   /\d+\s*intentos?|\d+\s*attempts?|intentos?\s*:\s*\d+|máximo\s+\d+|fallos?\s*:\s*\d+|lockout|bloqueo\s+tras\s+\d+/i;
 
 const LOGIC_LOCKOUT_TRIGGER_RE =
-  /\b(bloqueo\s+de\s+cuenta|lock\s+account|intentos\s+fallidos|failed\s+attempts|máximo\s+de\s+intentos|fallos?\b|lockout\b)/i;
+  /\b(bloqueo\s+de\s+cuenta|lock\s+account|intentos\s+fallidos|failed\s+attempts|máximo\s+de\s+intentos|lockout\b)/i;
+
+/**
+ * Autenticación delegada (SSO/OIDC/SAML/IdP): la app no verifica contraseñas, así que el bloqueo por
+ * intentos de login corresponde al proveedor de identidad y no debe inyectarse en §6.
+ */
+const DELEGATED_AUTH_RE = /\b(OIDC|OpenID|OAuth|SAML|SSO|IdP)\b|proveedor\s+de\s+identidad/i;
 
 /** Inyecta párrafo OWASP de lockout en §6 si §5 lo requiere y falta número de intentos. */
 export function ensureSecurityLockoutInSection6(draft: string): string {
@@ -856,6 +862,7 @@ export function ensureSecurityLockoutInSection6(draft: string): string {
   const sec6 = extractMddSectionBody(draft, "## 6. Seguridad");
   if (!sec6) return draft;
   if (LOCKOUT_DETAIL_RE.test(sec6.body)) return draft;
+  if (DELEGATED_AUTH_RE.test(sec6.body)) return draft;
 
   const injection = `\n\n${SECURITY_LOCKOUT_DEFAULT_PARAGRAPH}\n`;
   const updatedBody = sec6.body.trimEnd() + injection;

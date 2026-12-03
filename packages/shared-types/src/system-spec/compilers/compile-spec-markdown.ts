@@ -2,6 +2,18 @@ import type { OpenApiJsonSchema, PagEntity } from "../../project-architecture-gr
 import type { SystemSpecGraph } from "../system-spec-graph.schema.js";
 import { compileDataContract, resolveOrmAdapter } from "./compile-data-contract.js";
 import { compileSystemSpecToMermaidEr } from "./compile-mermaid-er.js";
+import { collectErrorCatalog, renderErrorCatalogTable } from "../error-catalog.js";
+import { collectExternalRefs, collectOpenItems, parseEventDecision, partitionAdrsAndEvents } from "../adr-events.js";
+
+function glossaryLine(ent: PagEntity): string {
+  const desc = ent.description?.trim()
+    ? sanitizeCell(ent.description)
+    : `Entidad persistente (\`${sanitizeCell(ent.tableName || ent.name.toLowerCase())}\`) con campos clave: ${ent.fields
+        .slice(0, 5)
+        .map((f) => `\`${f.name}\``)
+        .join(", ")}.`;
+  return `- **${sanitizeCell(ent.name)}:** ${desc}`;
+}
 
 function sanitizeCell(raw: string): string {
   return raw.replace(/\|/g, "-").replace(/\r?\n+/g, " ").trim();
@@ -139,15 +151,52 @@ export function compileSystemSpecToSpecMd(spec: SystemSpecGraph): string {
     }
   }
 
-  if (spec.adrs.length > 0) {
+  const { adrs, events } = partitionAdrsAndEvents(spec);
+
+  if (spec.services.length > 0) {
+    lines.push("", "## Módulos y Contextos", "", "| Módulo | Capa | Depende de |", "|:-------|:-----|:-----------|");
+    for (const svc of spec.services) {
+      lines.push(`| \`${sanitizeCell(svc.name)}\` | \`${svc.layer}\` | ${sanitizeCell(svc.dependencies.join(", ") || "—")} |`);
+    }
+  }
+
+  if (spec.entities.length > 0) {
+    lines.push("", "## Glosario de Dominio", "");
+    for (const ent of spec.entities.slice(0, 15)) lines.push(glossaryLine(ent));
+  }
+
+  if (adrs.length > 0) {
     lines.push("", "## Decisiones de Arquitectura (ADRs)", "");
-    for (const adr of spec.adrs) {
+    for (const adr of adrs) {
       lines.push(
         `### ${adr.id}: ${adr.title}`,
         "",
         `- **Decisión:** ${adr.decision}`,
         `- **Justificación:** ${adr.rationale}`,
         "",
+      );
+    }
+  }
+
+  if (events.length > 0) {
+    lines.push("", "## Eventos de Dominio", "");
+    for (const ev of events) {
+      lines.push(`### ${ev.id}: ${ev.title}`, "");
+      for (const part of parseEventDecision(ev.decision)) lines.push(`- **${part.label}:** ${part.text}`);
+      if (ev.rationale.trim()) lines.push(`- **Propósito:** ${ev.rationale}`);
+      lines.push("");
+    }
+  }
+
+  const openItems = collectOpenItems(spec);
+  const externalRefs = collectExternalRefs(spec);
+  if (openItems.length > 0 || externalRefs.length > 0) {
+    lines.push("", "## Supuestos y Decisiones Abiertas", "");
+    for (const it of openItems) lines.push(`- **${it.source}:** ${it.text}`);
+    if (externalRefs.length > 0) {
+      lines.push(
+        "",
+        `**Referencias a documentos externos no definidas en este grafo:** ${externalRefs.join(", ")}.`,
       );
     }
   }
@@ -164,6 +213,11 @@ export function compileSystemSpecToSpecMd(spec: SystemSpecGraph): string {
     }
   } else {
     lines.push("- Sin invariantes registrados.", "");
+  }
+
+  const errorCatalog = collectErrorCatalog(spec);
+  if (errorCatalog.length > 0) {
+    lines.push("## Catálogo de Errores", "", ...renderErrorCatalogTable(errorCatalog), "");
   }
 
   lines.push(
@@ -271,15 +325,7 @@ export function compileSystemSpecToMdd7Sections(spec: SystemSpecGraph): string {
 
   if (spec.entities.length > 0) {
     lines.push("", "### Glosario de dominio", "");
-    for (const ent of spec.entities.slice(0, 15)) {
-      const desc = ent.description?.trim()
-        ? sanitizeCell(ent.description)
-        : `Entidad persistente (\`${sanitizeCell(ent.tableName || ent.name.toLowerCase())}\`) con campos clave: ${ent.fields
-            .slice(0, 5)
-            .map((f) => `\`${f.name}\``)
-            .join(", ")}.`;
-      lines.push(`- **${sanitizeCell(ent.name)}:** ${desc}`);
-    }
+    for (const ent of spec.entities.slice(0, 15)) lines.push(glossaryLine(ent));
   }
 
   lines.push(
@@ -314,10 +360,17 @@ export function compileSystemSpecToMdd7Sections(spec: SystemSpecGraph): string {
     }
   }
 
-  if (spec.adrs.length > 0) {
+  const mddParts = partitionAdrsAndEvents(spec);
+  if (mddParts.adrs.length > 0) {
     lines.push("", "### Decisiones de Arquitectura (ADRs)", "");
-    for (const adr of spec.adrs) {
+    for (const adr of mddParts.adrs) {
       lines.push(`- **${adr.id} (${adr.title}):** ${adr.decision} — *${adr.rationale}*`);
+    }
+  }
+  if (mddParts.events.length > 0) {
+    lines.push("", "### Eventos de Dominio", "");
+    for (const ev of mddParts.events) {
+      lines.push(`- **${ev.id} (${ev.title}):** ${ev.decision} — *${ev.rationale}*`);
     }
   }
 
@@ -411,6 +464,11 @@ export function compileSystemSpecToMdd7Sections(spec: SystemSpecGraph): string {
     }
   } else {
     lines.push("- Sin invariantes declarados.", "");
+  }
+
+  const mddErrors = collectErrorCatalog(spec);
+  if (mddErrors.length > 0) {
+    lines.push("### Catálogo de Errores", "", ...renderErrorCatalogTable(mddErrors), "");
   }
 
   lines.push("### Pantallas", "");

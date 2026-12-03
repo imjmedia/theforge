@@ -85,6 +85,14 @@ function buildSampleSystemSpec() {
           properties: { id: { type: "string", format: "uuid" } },
         },
       },
+      {
+        path: "/api/invoices",
+        method: "GET",
+        description: "Listar facturas",
+        authRequired: true,
+        rolesAllowed: ["admin", "analyst"],
+        targetEntity: "Invoice",
+      },
     ],
     screens: [
       {
@@ -143,7 +151,7 @@ describe("systemSpecGraphSchema + validateSystemSpecGraph", () => {
     assert.equal(pag.version, "1.0.0");
     assert.equal(pag.projectName, "LedgerCore");
     assert.equal(pag.entities.length, 2);
-    assert.equal(pag.endpoints.length, 1);
+    assert.equal(pag.endpoints.length, 2);
     assert.equal(pag.stack.orm, "Prisma");
   });
 

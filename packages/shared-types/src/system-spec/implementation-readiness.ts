@@ -19,6 +19,22 @@ const MONETARY_FIELD_EXCLUDE_RE = /(?:_cents|_currency|_code|_id|_status|_type|_
 const STRING_TYPE_RE = /^(?:string|varchar(?:\(\d+\))?|text|char(?:\(\d+\))?)$/i;
 const PLACEHOLDER_QUANTITY_RE = /\bX\s+(?:tokens?|usuarios?|users?|peticiones?|requests?|mensajes?|GB|MB)\b/i;
 
+const GENERIC_RESPONSE_PROP_RE = /^(ok|data|items|results?|total|count|page|limit|cursor|nextcursor|message|mensaje|success|id)$/i;
+const REPORT_SEGMENT_RE = /informe|reporte|report|resumen|resultado/i;
+
+function normKey(s: string): string {
+  return s.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function singularTokens(s: string): string[] {
+  return s
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .map((t) => (t.length > 3 && t.endsWith("s") ? t.slice(0, -1) : t));
+}
+
 const DETAIL_REQUIRED_PATTERNS: ReadonlyArray<{ id: string; label: string; re: RegExp }> = [
   { id: "circuit-breaker", label: "Circuit Breaker", re: /circuit\s*breaker|cortacircuito|half[-\s]?open/i },
   { id: "chain-of-responsibility", label: "Chain of Responsibility", re: /chain\s+of\s+responsibility|cadena\s+de\s+responsabilidad|pipeline\s+de\s+manejadores/i },
@@ -202,5 +218,85 @@ export function collectImplementationReadinessGaps(
     }
   }
 
+  gaps.push(...collectResponseCoverageGaps(spec), ...collectRbacReadWithoutGetGaps(spec));
+
+  return gaps;
+}
+
+function findEntity(spec: SystemSpecGraph, ref?: string) {
+  if (!ref) return undefined;
+  const k = normKey(ref);
+  return spec.entities.find((e) => normKey(e.name) === k || (e.tableName ? normKey(e.tableName) === k : false));
+}
+
+/**
+ * 9. Lecturas (GET) cuyo resultado no tiene dónde persistirse: propiedades de la respuesta que no
+ * corresponden a ningún campo de la entidad destino y sub-recursos tipo informe/reporte sin campo.
+ */
+function collectResponseCoverageGaps(spec: SystemSpecGraph): ImplementationReadinessGap[] {
+  const gaps: ImplementationReadinessGap[] = [];
+  for (const ep of spec.endpoints) {
+    if (ep.method !== "GET") continue;
+    const entity = findEntity(spec, ep.targetEntity);
+    if (!entity) continue;
+    const fieldKeys = entity.fields.map((f) => normKey(f.name));
+    const covers = (key: string) =>
+      fieldKeys.some((f) => f === key || (key.length >= 5 && f.length >= 5 && (f.includes(key) || key.includes(f))));
+
+    const props = Object.keys((ep.responseSchema as { properties?: Record<string, unknown> } | undefined)?.properties ?? {});
+    const missing = props.filter((p) => !GENERIC_RESPONSE_PROP_RE.test(p) && !covers(normKey(p)));
+    if (missing.length > 0) {
+      gaps.push({
+        severity: "low",
+        area: "business",
+        description: `GET ${ep.path} devuelve ${missing.map((m) => `\`${m}\``).join(", ")} pero la entidad \`${entity.name}\` no tiene campo equivalente. Si es un dato persistido, agrega la columna/tabla; si se calcula, documéntalo.`,
+        refs: [`GET ${ep.path}`, ...missing.slice(0, 6)],
+      });
+    }
+
+    const segment = ep.path.split("/").filter((p) => p && !p.startsWith("{")).pop() ?? "";
+    if (REPORT_SEGMENT_RE.test(segment)) {
+      const stem = normKey(segment.split("-")[0] ?? segment);
+      if (stem.length >= 4 && !fieldKeys.some((f) => f.includes(stem))) {
+        gaps.push({
+          severity: "medium",
+          area: "business",
+          description: `GET ${ep.path} sirve un «${segment}» persistido, pero la entidad \`${entity.name}\` no tiene ningún campo para guardarlo. Declara la columna (p. ej. JSONB) o la entidad que lo almacena.`,
+          refs: [`GET ${ep.path}`, entity.name],
+        });
+      }
+    }
+  }
+  return gaps;
+}
+
+/** 10. RBAC con `read` sobre un recurso que ningún endpoint GET expone. */
+function collectRbacReadWithoutGetGaps(spec: SystemSpecGraph): ImplementationReadinessGap[] {
+  const getEndpoints = spec.endpoints.filter((e) => e.method === "GET");
+  const resources = new Map<string, Set<string>>();
+  for (const r of spec.security.rbacMatrix) {
+    if (!r.actions.some((a) => a === "read" || a === "manage")) continue;
+    const roles = resources.get(r.resource) ?? new Set<string>();
+    roles.add(r.role);
+    resources.set(r.resource, roles);
+  }
+  const gaps: ImplementationReadinessGap[] = [];
+  for (const [resource, roles] of resources) {
+    const key = normKey(resource);
+    const tokens = singularTokens(resource);
+    const exposed = getEndpoints.some((ep) => {
+      if (ep.targetEntity && normKey(ep.targetEntity) === key) return true;
+      const pathTokens = new Set(singularTokens(ep.path));
+      return tokens.length > 0 && tokens.every((t) => pathTokens.has(t));
+    });
+    if (!exposed) {
+      gaps.push({
+        severity: "medium",
+        area: "rbac",
+        description: `La matriz RBAC concede \`read\` sobre \`${resource}\` a ${[...roles].join(", ")}, pero ningún endpoint GET lo expone. La pantalla o consumidor que lo necesite no tendrá contrato; agrega el GET o retira el permiso.`,
+        refs: [resource],
+      });
+    }
+  }
   return gaps;
 }

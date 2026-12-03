@@ -605,3 +605,43 @@ describe("repairPastedMarkdown conserva la llave final de un fence prisma", () =
     assert.match(out, /```gherkin\nGiven A When B Then C\n```/);
   });
 });
+
+describe("repairPastedMarkdown: JSON con array de objetos en §4", () => {
+  it("no corta la fence json cuando el primer elemento del array abre con `{` en línea propia", () => {
+    const md = [
+      "## 4. Contratos de API",
+      "",
+      "#### PUT /admin/configuracion/pii",
+      "",
+      "**Request body:**",
+      "",
+      "```json",
+      "{",
+      '  "categorias": [',
+      "    {",
+      '      "categoria": "nombres",',
+      '      "activa": true',
+      "    }",
+      "  ],",
+      '  "version": 1',
+      "}",
+      "```",
+      "",
+      "**Response body:**",
+      "",
+      "```json",
+      "{",
+      '  "version": 1',
+      "}",
+      "```",
+      "",
+      "## 5. Lógica y Edge Cases",
+      "",
+    ].join("\n");
+    const out = repairPastedMarkdown(md);
+    const req = /\*\*Request body:\*\*\s*```json\n([\s\S]*?)\n```/.exec(out);
+    assert.ok(req, "debe conservar el bloque Request");
+    assert.doesNotThrow(() => JSON.parse(req![1]!));
+    assert.equal((out.match(/```/g) ?? []).length, 4);
+  });
+});

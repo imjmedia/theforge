@@ -593,3 +593,71 @@ describe("SystemSpecGraph Phase 2 deterministic compilers", () => {
     assert.match(prisma, /created_at DateTime @default\(now\(\)\)/);
   });
 });
+
+describe("SPEC/MDD: eventos, módulos, glosario y pendientes", () => {
+  const spec = systemSpecGraphSchema.parse({
+    projectName: "Ghost",
+    summary: "Resumen. Cumple UAT-06.",
+    scope: { actors: [{ name: "Usuario" }] },
+    entities: [{ name: "Documento", description: "Archivo subido", fields: [{ name: "id", type: "uuid" }] }],
+    services: [
+      { name: "modulo-documentos", layer: "backend_module", dependencies: ["modulo-auditoria"] },
+      { name: "modulo-auditoria", layer: "backend_module" },
+    ],
+    adrs: [
+      { id: "adr-uno", title: "Uno", decision: "Decisión. El canal queda pendiente de confirmación con operaciones.", rationale: "Por R-03." },
+      { id: "adr-supuestos-pendientes", title: "Supuestos", decision: "(a) Claim de grupo: se usa X. (b) prompt=none: se intenta una vez.", rationale: "x" },
+      { id: "evento-doc-subido", title: "Evento subido", decision: "Productor: modulo-documentos. Consumidores: modulo-auditoria. Carga: idEvento.", rationale: "Desacopla." },
+    ],
+  });
+
+  it("SPEC separa ADRs de eventos y agrega módulos, glosario y pendientes", () => {
+    const md = compileSystemSpecToSpecMd(spec);
+    const adrs = md.slice(md.indexOf("## Decisiones de Arquitectura"), md.indexOf("## Eventos de Dominio"));
+    assert.doesNotMatch(adrs, /evento-doc-subido/);
+    assert.match(md, /## Eventos de Dominio[\s\S]*### evento-doc-subido: Evento subido[\s\S]*- \*\*Productor:\*\* modulo-documentos\./);
+    assert.match(md, /- \*\*Consumidores:\*\* modulo-auditoria\./);
+    assert.match(md, /## Módulos y Contextos[\s\S]*`modulo-documentos` \| `backend_module` \| modulo-auditoria/);
+    assert.match(md, /## Glosario de Dominio[\s\S]*- \*\*Documento:\*\* Archivo subido/);
+    assert.match(md, /## Supuestos y Decisiones Abiertas[\s\S]*adr-supuestos-pendientes:\*\* \(a\) Claim de grupo/);
+    assert.match(md, /adr-supuestos-pendientes:\*\* \(b\) prompt=none/);
+    assert.match(md, /adr-uno:\*\* El canal queda pendiente/);
+    assert.match(md, /no definidas en este grafo:\*\* R-03, UAT-06\./);
+  });
+
+  it("MDD separa los eventos de los ADRs", () => {
+    const mdd = compileSystemSpecToMdd7Sections(spec);
+    assert.match(mdd, /### Decisiones de Arquitectura \(ADRs\)[\s\S]*adr-uno[\s\S]*### Eventos de Dominio[\s\S]*evento-doc-subido/);
+    const adrBlock = mdd.slice(mdd.indexOf("### Decisiones de Arquitectura"), mdd.indexOf("### Eventos de Dominio"));
+    assert.doesNotMatch(adrBlock, /evento-doc-subido/);
+  });
+});
+
+describe("DDL: tipos parametrizados", () => {
+  it("respeta VARCHAR(n), CHAR(n), NUMERIC/DECIMAL(p,s) y timestamps con zona", () => {
+    const spec = systemSpecGraphSchema.parse({
+      projectName: "G",
+      entities: [
+        {
+          name: "Reg",
+          fields: [
+            { name: "id", type: "uuid" },
+            { name: "ip_address", type: "VARCHAR(45)" },
+            { name: "user_agent", type: "VARCHAR(512)" },
+            { name: "umbral", type: "DECIMAL(3,2)" },
+            { name: "pais", type: "CHAR(2)" },
+            { name: "ts", type: "TIMESTAMP WITH TIME ZONE" },
+            { name: "otro", type: "string" },
+          ],
+        },
+      ],
+    });
+    const ddl = compileSystemSpecToSqlDdl(spec);
+    assert.match(ddl, /ip_address VARCHAR\(45\)/);
+    assert.match(ddl, /user_agent VARCHAR\(512\)/);
+    assert.match(ddl, /umbral NUMERIC\(3, 2\)/);
+    assert.match(ddl, /pais CHAR\(2\)/);
+    assert.match(ddl, /ts TIMESTAMPTZ/);
+    assert.match(ddl, /otro VARCHAR\(255\)/);
+  });
+});
