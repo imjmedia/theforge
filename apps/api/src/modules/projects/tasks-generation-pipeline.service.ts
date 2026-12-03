@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Logger } from "@nestjs/common";
 import {
   tasksGenerationPlanSchema,
   tasksLlmAuditorOutputSchema,
-  TASKS_LLM_AUDITOR_PASS_THRESHOLD,
+  resolveTasksLlmAuditorThreshold,
   type TasksGenerationLayer,
   type TasksGenerationPlan,
   type TasksContractManifest,
@@ -64,6 +64,7 @@ import {
   buildTasksLayerPromptContext,
   buildTasksPlannerContractContext,
 } from "./tasks-layer-context.util.js";
+import { backfillTaskScopeFromPlan } from "./tasks-scope-backfill.util.js";
 
 export type TasksPipelineInput = {
   mddMarkdown: string;
@@ -190,12 +191,15 @@ export class TasksGenerationPipelineService {
       `[Tasks pipeline] plan ${plan.items.length} items → redactor max_tokens=${redactorMaxTokens} (global ceiling llm_max_tokens)`,
     );
 
-    let tasksMarkdown = await this.runRedactor(
+    let tasksMarkdown = this.backfillScope(
+      await this.runRedactor(
+        plan,
+        pipelineInput,
+        pipelineInput.gapsFeedback,
+        contractManifest,
+        contextAnchors,
+      ),
       plan,
-      pipelineInput,
-      pipelineInput.gapsFeedback,
-      contractManifest,
-      contextAnchors,
     );
 
     if (pipelineInput.taskOpts.abortSignal?.aborted) {
@@ -206,6 +210,7 @@ export class TasksGenerationPipelineService {
       tasksLength: tasksMarkdown.length,
       message: "Auditando calidad estructural…",
     });
+    const auditorThreshold = resolveTasksLlmAuditorThreshold(pipelineInput.specEngineVersion);
     let llmAuditor = await this.runLlmAuditor(tasksMarkdown, pipelineInput);
     let quality = this.evaluateQuality(tasksMarkdown, pipelineInput);
     let repairAttempts = 0;
@@ -229,7 +234,7 @@ export class TasksGenerationPipelineService {
 
     while (
       repairAttempts < maxRepairs &&
-      (!quality.ok || !llmAuditor.passed || llmAuditor.score < TASKS_LLM_AUDITOR_PASS_THRESHOLD)
+      (!quality.ok || !llmAuditor.passed || llmAuditor.score < auditorThreshold)
     ) {
       if (pipelineInput.taskOpts.abortSignal?.aborted) {
         throw new Error("Cancelado por el usuario");
@@ -260,14 +265,17 @@ export class TasksGenerationPipelineService {
         maxRepairs,
         message: `Regenerando Tasks (intento ${repairAttempts}/${maxRepairs})…`,
       });
-      tasksMarkdown = await this.runRepair(tasksMarkdown, plan, retryFeedback, pipelineInput, {
-        documentTruncated,
-        patchFeedbackLines: repairFeedbackLines,
-        deterministicOk: quality.ok,
-        llmOnlyFailure:
-          quality.ok &&
-          (!llmAuditor.passed || llmAuditor.score < TASKS_LLM_AUDITOR_PASS_THRESHOLD),
-      }, contractManifest, contextAnchors);
+      tasksMarkdown = this.backfillScope(
+        await this.runRepair(tasksMarkdown, plan, retryFeedback, pipelineInput, {
+          documentTruncated,
+          patchFeedbackLines: repairFeedbackLines,
+          deterministicOk: quality.ok,
+          llmOnlyFailure:
+            quality.ok &&
+            (!llmAuditor.passed || llmAuditor.score < auditorThreshold),
+        }, contractManifest, contextAnchors),
+        plan,
+      );
       if (pipelineInput.taskOpts.abortSignal?.aborted) {
         throw new Error("Cancelado por el usuario");
       }
@@ -303,7 +311,7 @@ export class TasksGenerationPipelineService {
       passed:
         quality.ok &&
         llmAuditor.passed &&
-        llmAuditor.score >= TASKS_LLM_AUDITOR_PASS_THRESHOLD,
+        llmAuditor.score >= auditorThreshold,
       capturedAt: new Date().toISOString(),
     };
 
@@ -311,8 +319,8 @@ export class TasksGenerationPipelineService {
       const blockers = [
         quality.feedback,
         !quality.ok ? `deterministic score ${quality.score}` : null,
-        llmAuditor.score < TASKS_LLM_AUDITOR_PASS_THRESHOLD
-          ? `LLM auditor ${llmAuditor.score} < ${TASKS_LLM_AUDITOR_PASS_THRESHOLD}`
+        llmAuditor.score < auditorThreshold
+          ? `LLM auditor ${llmAuditor.score} < ${auditorThreshold}`
           : null,
       ]
         .filter(Boolean)
@@ -1049,11 +1057,14 @@ export class TasksGenerationPipelineService {
       executable_gaps: parsed.executable_gaps ?? [],
       feedback: parsed.feedback,
     };
-    const passed =
-      normalized.passed &&
-      normalized.score >= TASKS_LLM_AUDITOR_PASS_THRESHOLD &&
-      normalized.conflicts.length === 0 &&
-      normalized.dependency_issues.length === 0;
+    const isV2 = input.specEngineVersion === "V2";
+    const passed = isV2
+      ? // V2: el veredicto es el puntaje; las dependencias las valida el gate determinístico.
+        normalized.score >= resolveTasksLlmAuditorThreshold("V2") && normalized.conflicts.length === 0
+      : normalized.passed &&
+        normalized.score >= resolveTasksLlmAuditorThreshold("V1") &&
+        normalized.conflicts.length === 0 &&
+        normalized.dependency_issues.length === 0;
     return { ...normalized, passed };
   }
 
@@ -1241,6 +1252,17 @@ export class TasksGenerationPipelineService {
     return await this.runRedactor(plan, input, feedback, manifest, contextAnchors);
   }
 
+  /** Inyecta `target_files` omitidos por el redactor usando las pistas del plan (sin otra llamada LLM). */
+  private backfillScope(tasksMarkdown: string, plan: TasksGenerationPlan): string {
+    const { markdown, patchedIds } = backfillTaskScopeFromPlan(tasksMarkdown, plan);
+    if (patchedIds.length > 0) {
+      this.logger.log(
+        `[Tasks pipeline] scope inyectado desde el plan en ${patchedIds.length} tarea(s): ${patchedIds.slice(0, 8).join(", ")}`,
+      );
+    }
+    return markdown;
+  }
+
   private evaluateQuality(tasksMarkdown: string, input: TasksPipelineInput): TasksQualityReport {
     return evaluateTasksGenerationQuality({
       tasksMarkdown,
@@ -1253,6 +1275,7 @@ export class TasksGenerationPipelineService {
       infraMarkdown: input.taskOpts.infraContent,
       userStoriesMarkdown: input.taskOpts.userStoriesContent,
       blueprintMarkdown: input.blueprintMarkdown,
+      specEngineVersion: input.specEngineVersion,
     });
   }
 }

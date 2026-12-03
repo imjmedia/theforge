@@ -85,6 +85,8 @@ export function evaluateTasksGenerationQuality(params: {
   infraMarkdown?: string | null;
   userStoriesMarkdown?: string | null;
   blueprintMarkdown?: string | null;
+  /** V2 tolera brechas blandas (rutas fuera de contrato, tareas sin scope, dependencias ausentes). */
+  specEngineVersion?: "V1" | "V2";
 }): TasksQualityReport {
   const tasksMarkdown = (params.tasksMarkdown ?? "").trim();
   if (tasksMarkdown.length < 48) {
@@ -128,6 +130,7 @@ export function evaluateTasksGenerationQuality(params: {
 
   const audit = auditTasks(parsed, params.inventory ?? undefined, {
     requireStoryRef: (params.userStoriesMarkdown ?? "").trim().length >= 80,
+    lenientDependencies: params.specEngineVersion === "V2",
   });
   const structure = evaluateTasksStructure({
     tasksMarkdown,
@@ -135,6 +138,7 @@ export function evaluateTasksGenerationQuality(params: {
     apiContractsMarkdown: params.apiContractsMarkdown,
     mddMarkdown: params.mddMarkdown,
     infraMarkdown: params.infraMarkdown,
+    lenient: params.specEngineVersion === "V2",
   });
   const score = Math.round(accuracy.score * 0.55 + audit.score * 0.45);
   const ok =

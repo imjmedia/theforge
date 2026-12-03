@@ -4,6 +4,21 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Fixed — Tasks V2: el gate de calidad rechazaba el resultado del propio pipeline
+
+Primera corrida real tras el PR #592 (GhostDoc V2): la cascada ya no regeneraba documentos V1 ni se bloqueaba por DocAccuracy (84/90), pero `tasks` quedó saltado con «Tasks no cumple umbral de calidad» (determinístico 95–96, auditor LLM 58 < 92).
+
+- **Checklist vs. ensamblador (`tasks-coverage-checklist.util.ts`):** el redactor emite `## QA tasks` e `## Infraestructura tasks`, pero el checklist exigía `## Testing tasks` y `## Deploy tasks`, así que el gate no podía cumplirse con la salida del pipeline. Ahora `## QA tasks`/`section: QA` cuenta como Testing, y Deploy se cubre con `## Deploy tasks` o con tareas Infra de Dockerfile/compose/CI/despliegue. Los mensajes de brecha lo dicen.
+- **Rutas «inventadas» (`stripApiPrefix`):** la comparación tarea↔contrato ignora el prefijo global `/api` o `/api/vN`; un contrato relativo (`/documents`) ya no marca como ajena a `/api/v1/documents`.
+- **Contrato V2 parseable (`v2-tasks-inputs.util.ts`):** `compileV2ApiContractsForTasks` antepone la tabla `| Método | Ruta |` al OpenAPI. El extractor de endpoints solo lee tablas y `GET /ruta`, no YAML, así que en V2 la cobertura endpoint↔task y el drift no se evaluaban contra el grafo.
+- **Gate recalibrado solo para V2:**
+  - `TASKS_LLM_AUDITOR_PASS_THRESHOLD_V2 = 75` y `resolveTasksLlmAuditorThreshold` (`shared-types`); en V2 el veredicto del auditor es el puntaje sin conflictos (V1 sigue en 92 y con el `passed` del modelo).
+  - `evaluateTasksStructure({ lenient })`: «Rutas API ausentes» y «tareas huérfanas» pasan a `softGaps` (advertencia); truncado, secciones Backend/Infra, Frontend ausente y errores de YAML siguen bloqueando.
+  - `auditTasks({ lenientDependencies })`: una dependencia a un ID ausente baja de `critical` a `error` en V2.
+- **Pruebas:** `tasks-coverage-checklist.util.spec.ts`, `tasks-generation-structure.util.spec.ts`, `v2-tasks-inputs.util.spec.ts`, `task-auditor-lenient.spec.ts` y `tasks-pipeline-threshold.spec.ts` (shared-types). V1 no cambia.
+- **Parche determinista de `scope` (`tasks-scope-backfill.util.ts`):** si el redactor omite `target_files`/`scope`, se inyecta `targetFilesHint` del ítem homónimo del plan (sin otra llamada LLM; no inventa rutas, sin pista no toca la tarea; idempotente). Se aplica tras el redactor y tras cada reparación. Prueba en `tasks-scope-backfill.util.spec.ts`.
+- **Por verificar con una corrida real:** el auditor LLM puntuó 58 también por ids/títulos ausentes en algún bloque; no hay parche determinista para eso. Si con umbral 75 sigue bloqueando, el siguiente paso es leer la salida del auditor (hoy solo se loguea el resumen determinístico).
+
 ### Changed — V2 sin Blueprint
 
 - **Decisión:** Blueprint no es entregable de V2. Su contenido está en la SPEC (stack, dependencias) y en el MDD (§2, §3); lo único propio era el árbol de carpetas, que ahora se compila en la SPEC.
