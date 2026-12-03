@@ -86,6 +86,7 @@ function evaluateDocAccuracyForTasksPreflight(params: {
   dbgaMarkdown?: string | null;
   inventory?: DomainInventory | null;
   hasUxTeam?: boolean;
+  specEngineVersion?: "V1" | "V2";
 }): ReturnType<typeof computeDocAccuracy> {
   const specPrep = prepareSpecMarkdownForTasks(params.specMarkdown);
   const uiScreensRequired =
@@ -101,6 +102,8 @@ function evaluateDocAccuracyForTasksPreflight(params: {
     dbgaMarkdown: params.dbgaMarkdown,
     inventory: params.inventory ?? undefined,
     uiScreensRequired,
+    // V2: CU/HU son vistas comerciales bajo demanda; no deben restar puntos al preflight de Tasks.
+    skipCommercialViews: params.specEngineVersion === "V2",
   });
 }
 

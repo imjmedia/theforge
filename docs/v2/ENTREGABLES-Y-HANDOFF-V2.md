@@ -11,6 +11,13 @@ Definidas en `packages/shared-types/src/deliverables-matrix.ts`, las oleadas `V2
   4. `tasks.md` / backlog estructurado (`tasksJson`).
   5. `AGENTS.md` + guía de consumo (`docs/THEFORGE-DOC-CONSUMPTION-GUIDE.md`).
 
+### Qué ya no genera ni exige V2
+
+- **Blueprint, Arquitectura, Flujos de lógica, Contratos API (prosa) e Infra (prosa) no son entregables de V2.** El contrato, la infra y el contrato de datos se compilan del `SystemSpecGraph`. Si un proyecto migrado conserva esos documentos, se guardan en BD (para el rollback de la migración) pero no se auditan, no puntúan en el semáforo ni se regeneran.
+- **Estructura de carpetas:** lo único propio que aportaba el Blueprint. Ahora la `SPEC.md` compilada incluye, dentro de «Módulos y Contextos», una sección **«Estructura de carpetas sugerida»** derivada de las capas de los módulos (`backend_module` → `modules/`, `worker_queue` → `workers/`, `gateway` → `integrations/`, `frontend_surface` → raíz propia; `app/` si el runtime es Python, `src/` en otro caso). Es una convención sugerida: el grafo no define rutas.
+- **Auditoría V2:** además del cierre humano del BRD, reporta `[Tasks] Falta Tasks` cuando el entregable núcleo `tasks` no existe. La cascada V2 omite el post-pase W4, el reintento de conformidad y el pase determinista de conformidad (regenerarían o parcharían documentos V1).
+- **Preflight de Tasks (DocAccuracy):** en V2 Casos de Uso e Historias son vistas comerciales bajo demanda, así que no puntúan (`skipCommercialViews`).
+
 ---
 
 ## 2. Vistas comerciales y humanas bajo demanda (`V2_COMMERCIAL_HUMAN_VIEWS`)

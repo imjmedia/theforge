@@ -126,7 +126,9 @@ export function computeConsistencyScoreForProject(
     mddContent: downstreamMarkdown,
     specContent: source.specContent ?? undefined,
     architectureContent: source.architectureContent ?? undefined,
-    blueprintContent: source.blueprintContent ?? undefined,
+    // V2 no genera Blueprint: un resto heredado no debe contar en la consistencia.
+    blueprintContent:
+      source.specEngineVersion === "V2" ? undefined : (source.blueprintContent ?? undefined),
     useCasesContent: source.useCasesContent ?? undefined,
     userStoriesContent: source.userStoriesContent ?? undefined,
     apiContractsContent: source.apiContractsContent ?? undefined,

@@ -51,8 +51,13 @@ export function collectConformanceGaps(
 ): string[] {
   if (!mdd) return ["MDD vacío: no se puede verificar conformidad"];
   if (isSpecEngineV2Source(project)) {
-    // V2: sin Blueprint/API/Flujos/Infra de V1 ni inventario de dominio de V1; solo queda el cierre humano del BRD.
+    // V2: sin Blueprint/API/Flujos/Infra de V1 ni inventario de dominio de V1; queda el cierre humano
+    // del BRD y la verificación de sus propios entregables (hoy, Tasks: es el único de oleada que
+    // no se compila del grafo; sin él el proyecto no es implementable).
     const v2Gaps: string[] = [];
+    if ((project.tasksContent ?? "").trim().length < 48) {
+      v2Gaps.push("[Tasks] Falta Tasks: es entregable núcleo de V2 y aún no se ha generado.");
+    }
     if (project.brdContent?.trim()) {
       const brdLog = checkBrdDecisionLogClosure(project.brdContent);
       v2Gaps.push(...brdLog.blockers.map((g) => `[BRD decision log] ${g}`));

@@ -17,6 +17,7 @@ import { throwDesignFirstScreensOwned } from "../design-first/design-first.error
 import { UiMcpClientService } from "./ui-mcp-client.service.js";
 import { UiMcpService } from "./ui-mcp.service.js";
 import { buildUiScreensMarkdown } from "./ui-screens-markdown.util.js";
+import { buildV2ApiContractsMarkdown } from "./v2-api-contracts-markdown.util.js";
 import {
   appendUiProjectToPantallas,
   buildUiProjectInstructions,
@@ -47,6 +48,7 @@ export class UiScreensService {
       select: {
         id: true,
         projectType: true,
+        specEngineVersion: true,
         complexity: true,
         dbgaContent: true,
         phase0SummaryContent: true,
@@ -71,7 +73,7 @@ export class UiScreensService {
     const stage = await this.prisma.stage.findFirst({
       where: { projectId },
       orderBy: { ordinal: "asc" },
-      select: { domainInventory: true, brdContent: true, mddContent: true },
+      select: { domainInventory: true, brdContent: true, mddContent: true, systemSpecGraph: true },
     });
     let inventory: import("@theforge/shared-types").DomainInventory | null = null;
     try {
@@ -85,12 +87,12 @@ export class UiScreensService {
     } catch {
       inventory = null;
     }
-    const plan = buildPantallasPlan(
-      mdd,
-      project.userStoriesContent,
-      project.apiContractsContent,
-      inventory,
-    );
+    // V2 no persiste `apiContractsContent`: el contrato se compila desde el SystemSpecGraph.
+    const apiContracts =
+      project.specEngineVersion === "V2"
+        ? (buildV2ApiContractsMarkdown(stage?.systemSpecGraph) ?? project.apiContractsContent)
+        : project.apiContractsContent;
+    const plan = buildPantallasPlan(mdd, project.userStoriesContent, apiContracts, inventory);
 
     if (plan.length === 0) {
       throw new BadRequestException(

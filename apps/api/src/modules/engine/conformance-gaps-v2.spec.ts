@@ -49,7 +49,17 @@ describe("conformidad con motor v2", () => {
     const v1: ProjectDeliverableSource = { ...staleV1, specEngineVersion: "V1" };
     const v2: ProjectDeliverableSource = { ...staleV1, specEngineVersion: "V2" };
     assert.ok(collectConformanceGaps(conformance, MDD, v1).length > 0, "control: V1 sí debe tener brechas");
-    assert.deepEqual(collectConformanceGaps(conformance, MDD, v2), []);
+    // V2 con restos de V1 y con Tasks generado: sin brechas.
+    assert.deepEqual(
+      collectConformanceGaps(conformance, MDD, { ...v2, tasksContent: "t".repeat(100) }),
+      [],
+    );
+  });
+
+  it("collectConformanceGaps: V2 sin Tasks reporta [Tasks] (su entregable núcleo)", () => {
+    const v2 = collectConformanceGaps(conformance, MDD, { ...staleV1, specEngineVersion: "V2" });
+    assert.equal(v2.length, 1);
+    assert.match(v2[0]!, /^\[Tasks\] Falta Tasks/);
   });
 
   it("buildConformanceSummary: V2 es siempre conforme", () => {

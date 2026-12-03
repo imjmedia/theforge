@@ -273,7 +273,8 @@ export class ProjectDeliverableGeneratorsService {
       return;
     case "api_contracts": {
       const projectForApi = await loadAccessibleProjectWithStages(this.prisma, projectId);
-      if (projectForApi.projectType !== "DESIGN_FIRST") {
+      // V2 no tiene Blueprint: el contrato sale del SystemSpecGraph, no se antepone un Blueprint.
+      if (projectForApi.projectType !== "DESIGN_FIRST" && projectForApi.specEngineVersion !== "V2") {
         await this.ensureBlueprintForApi(projectId);
       }
       await this.generateApiContracts(projectId, gaps, signal);
@@ -704,6 +705,7 @@ export class ProjectDeliverableGeneratorsService {
     uiScreensMarkdown: project.uiScreensContent,
     inventory,
     uiScreensRequired: hasUxTeam || hasWebSurfaces,
+    skipCommercialViews: project.specEngineVersion === "V2",
   });
 
   const actions = deriveTasksUpstreamActions(docAcc, {

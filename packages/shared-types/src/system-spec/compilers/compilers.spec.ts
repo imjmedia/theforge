@@ -625,6 +625,32 @@ describe("SPEC/MDD: eventos, módulos, glosario y pendientes", () => {
     assert.match(md, /no definidas en este grafo:\*\* R-03, UAT-06\./);
   });
 
+  it("SPEC incluye una estructura de carpetas sugerida derivada de las capas de los módulos", () => {
+    const withLayers = systemSpecGraphSchema.parse({
+      projectName: "Ghost",
+      stack: { runtime: "Python 3.12" },
+      services: [
+        { name: "modulo-documentos", layer: "backend_module" },
+        { name: "modulo-auditoria", layer: "backend_module" },
+        { name: "modulo-retencion", layer: "worker_queue" },
+        { name: "frontend-web", layer: "frontend_surface" },
+      ],
+    });
+    const md = compileSystemSpecToSpecMd(withLayers);
+    const section = md.slice(md.indexOf("### Estructura de carpetas sugerida"));
+    assert.match(section, /Es una convención sugerida/);
+    assert.match(
+      section,
+      /```text\napp\/\n├── modules\/\n│   ├── modulo-documentos\/\n│   └── modulo-auditoria\/\n└── workers\/\n    └── modulo-retencion\/\nfrontend-web\/\n```/,
+    );
+    // Runtime no Python → `src/`; sin servicios no hay sección.
+    const node = compileSystemSpecToSpecMd(
+      systemSpecGraphSchema.parse({ projectName: "N", stack: { runtime: "Node 22" }, services: [{ name: "api", layer: "backend_module" }] }),
+    );
+    assert.match(node, /```text\nsrc\/\n└── modules\/\n    └── api\/\n```/);
+    assert.doesNotMatch(compileSystemSpecToSpecMd(systemSpecGraphSchema.parse({ projectName: "Vacío" })), /Estructura de carpetas/);
+  });
+
   it("MDD separa los eventos de los ADRs", () => {
     const mdd = compileSystemSpecToMdd7Sections(spec);
     assert.match(mdd, /### Decisiones de Arquitectura \(ADRs\)[\s\S]*adr-uno[\s\S]*### Eventos de Dominio[\s\S]*evento-doc-subido/);

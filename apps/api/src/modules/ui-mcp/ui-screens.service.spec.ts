@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { BadRequestException } from "@nestjs/common";
 import { StageStatus } from "@theforge/database";
+import { systemSpecGraphSchema } from "@theforge/shared-types";
 import { UiScreensService } from "./ui-screens.service.js";
 import type { UiMcpClientService } from "./ui-mcp-client.service.js";
 import type { UiMcpService } from "./ui-mcp.service.js";
@@ -16,7 +17,11 @@ const SAMPLE_MDD = [
   "CREATE TABLE orders (id UUID PRIMARY KEY, status TEXT NOT NULL, total NUMERIC);",
 ].join("\n");
 
-function makeService(mcpClient: Partial<UiMcpClientService>, uiMcp: Partial<UiMcpService>) {
+function makeService(
+  mcpClient: Partial<UiMcpClientService>,
+  uiMcp: Partial<UiMcpService>,
+  overrides: { project?: Record<string, unknown>; stage?: Record<string, unknown> } = {},
+) {
   const prisma = {
     project: {
       findUnique: async () => ({
@@ -36,6 +41,7 @@ function makeService(mcpClient: Partial<UiMcpClientService>, uiMcp: Partial<UiMc
             mddContent: SAMPLE_MDD,
           },
         ],
+        ...overrides.project,
       }),
       update: async () => ({}),
     },
@@ -44,6 +50,7 @@ function makeService(mcpClient: Partial<UiMcpClientService>, uiMcp: Partial<UiMc
         domainInventory: null,
         brdContent: null,
         mddContent: SAMPLE_MDD,
+        ...overrides.stage,
       }),
     },
   };
@@ -87,6 +94,26 @@ describe("UiScreensService — syncUiScreens", () => {
     assert.match(result.content, /orders/i);
     assert.equal(resolveCalls.length, 1);
     assert.deepEqual(resolveCalls[0].keyFields, ["id", "status", "total"]);
+  });
+
+  it("V2: toma los endpoints del SystemSpecGraph cuando no hay apiContractsContent", async () => {
+    const service = makeService(
+      { isActive: async () => false, listScreens: async () => null, resolveComponent: async () => null },
+      { getActiveCompatibleMeta: async () => null, supportsUiProjectInstructions: async () => false },
+      {
+        project: { specEngineVersion: "V2", apiContractsContent: null },
+        stage: {
+          systemSpecGraph: systemSpecGraphSchema.parse({
+            projectName: "Demo",
+            endpoints: [{ method: "GET", path: "/orders", description: "Lista órdenes" }],
+          }),
+        },
+      },
+    );
+
+    const result = await service.syncUiScreens("proj-1");
+    assert.match(result.content, /GET \/orders/);
+    assert.doesNotMatch(result.content, /fuera de alcance v1/);
   });
 
   it("persiste pantallas heurísticas cuando MCP inactivo", async () => {
