@@ -18,6 +18,8 @@ export function evaluateTasksGenerationPrerequisites(params: {
   uiScreensMarkdown?: string | null;
   hasUxTeam?: boolean;
   legacyBaseline?: boolean;
+  /** V2: Blueprint y Contratos API no se persisten en prosa (se compilan del SystemSpecGraph). */
+  specEngineVersion?: string | null;
 }): TasksPrerequisitesResult {
   const missing: string[] = [];
   const mdd = (params.mddMarkdown ?? "").trim();
@@ -28,13 +30,14 @@ export function evaluateTasksGenerationPrerequisites(params: {
   const legacy = params.legacyBaseline === true;
   const hasWebSurfaces = detectWebSurfaces(mdd, blueprint);
   const uiScreensRequired = hasWebSurfaces || params.hasUxTeam === true;
+  const isV2 = params.specEngineVersion === "V2" && !legacy;
 
   if (mdd.length < 80) missing.push("MDD");
-  if (blueprint.length < 80) missing.push("Blueprint");
+  if (!isV2 && blueprint.length < 80) missing.push("Blueprint");
 
   if (!legacy) {
     if (spec.length < 80) missing.push("Spec");
-    if (/##\s*4[\.\s]/i.test(mdd) && api.length < 80) missing.push("Contratos API");
+    if (!isV2 && /##\s*4[\.\s]/i.test(mdd) && api.length < 80) missing.push("Contratos API");
     if (uiScreensRequired && pantallas.length < 80) missing.push("Pantallas");
   }
 
