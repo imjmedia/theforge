@@ -247,10 +247,17 @@ export function useWorkshopDocPanelProps(
       tasksContent,
       tasksJson: project?.tasksJson,
       stageTasksJson: activeWorkshopStage?.tasksJson,
+      tasksSource: activeLegacyState?.tasksSource,
     });
     if (tasksViewMode === "preview") return preview ?? tasksContent;
     return tasksContent;
-  }, [tasksContent, tasksViewMode, project?.tasksJson, activeWorkshopStage?.tasksJson]);
+  }, [
+    tasksContent,
+    tasksViewMode,
+    project?.tasksJson,
+    activeWorkshopStage?.tasksJson,
+    activeLegacyState?.tasksSource,
+  ]);
 
   const workshopStandardDocPanelsProps = useMemo(
     (): import("./workshopStandardDocPanels.types").WorkshopStandardDocPanelsProps => ({

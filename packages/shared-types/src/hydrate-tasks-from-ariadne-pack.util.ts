@@ -237,21 +237,40 @@ export function normalizeAriadneTasksJsonSeedToStore(
   };
 }
 
+/**
+ * Origen del `tasksJson` que se previsualiza: `ariadne` (hidratado de un pack, flujo de
+ * integración/brownfield) o `generated` (lo produjo el pipeline de Tasks de The Forge).
+ */
+export type TasksPreviewOrigin = "ariadne" | "generated";
+
 /** Markdown preview con checkboxes + paths (Workshop / fallback legible). */
-export function buildTasksPreviewMarkdownFromTasksJson(tasksJson: unknown): string {
+export function buildTasksPreviewMarkdownFromTasksJson(
+  tasksJson: unknown,
+  opts?: { origin?: TasksPreviewOrigin },
+): string {
   if (tasksJson == null || typeof tasksJson !== "object") return "";
   const root = tasksJson as Record<string, unknown>;
   const tasks = Array.isArray(root.tasks) ? root.tasks : [];
   if (!tasks.length) return "";
 
-  const lines: string[] = [
-    "# Tasks",
-    "",
-    "> SSOT hidratado desde pack Ariadne (tasks_json_seed / cursor_tasks_markdown).",
-    "",
-    "## Integration",
-    "",
-  ];
+  const origin = opts?.origin ?? "ariadne";
+  const lines: string[] =
+    origin === "ariadne"
+      ? [
+          "# Tasks",
+          "",
+          "> SSOT hidratado desde pack Ariadne (tasks_json_seed / cursor_tasks_markdown).",
+          "",
+          "## Integration",
+          "",
+        ]
+      : [
+          "# Tasks",
+          "",
+          "> Vista previa del checklist del SSOT `tasksJson`. Cambia a «Fuente» para ver el documento completo (YAML, verificación y criterios).",
+          "",
+        ];
+  let currentSection: string | null = null;
 
   for (const raw of tasks) {
     if (!raw || typeof raw !== "object") continue;
@@ -259,6 +278,14 @@ export function buildTasksPreviewMarkdownFromTasksJson(tasksJson: unknown): stri
     const id = String(t.id ?? "").trim();
     const title = String(t.title ?? "").trim();
     if (!id || !title) continue;
+    if (origin === "generated") {
+      const section = typeof t.section === "string" && t.section.trim() ? t.section.trim() : "Tasks";
+      if (section !== currentSection) {
+        if (currentSection !== null) lines.push("");
+        lines.push(`## ${section}`, "");
+        currentSection = section;
+      }
+    }
     const done = String(t.status ?? "").toLowerCase() === "done";
     const files = Array.isArray(t.targetFiles)
       ? t.targetFiles.map(String)

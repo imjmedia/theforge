@@ -4,6 +4,14 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Fixed — Vista previa de Tasks: ya no afirma que vienen de Ariadne
+
+- **Síntoma:** en un producto nuevo (GhostDoc V2) la pestaña Tasks mostraba «SSOT hidratado desde pack Ariadne (tasks_json_seed / cursor_tasks_markdown)» y un `## Integration`, aunque las tasks las generó la cascada de The Forge.
+- **Causa:** `buildTasksPreviewMarkdownFromTasksJson` escribía siempre esa cabecera; el Workshop la usaba para cualquier `tasksJson` válido.
+- **Corrección:** nuevo `opts.origin` (`ariadne` por defecto, sin cambio para la hidratación de packs). El Workshop pasa `generated` salvo que el stage tenga `tasksSource` de Ariadne; en ese caso la cabecera indica que es una vista previa y dónde ver el documento completo («Fuente»), y las tareas se agrupan por sección (Backend, Frontend…) en vez de `## Integration`.
+- **Pruebas:** `hydrate-tasks-from-ariadne-pack.util.spec.ts` y `workshopTasksPreview.util.spec.ts`.
+- **Sin cambio:** la vista previa sigue siendo el modo por defecto del conmutador; el documento completo está en «Fuente».
+
 ### Fixed — Tasks V2: el gate de calidad rechazaba el resultado del propio pipeline
 
 Primera corrida real tras el PR #592 (GhostDoc V2): la cascada ya no regeneraba documentos V1 ni se bloqueaba por DocAccuracy (84/90), pero `tasks` quedó saltado con «Tasks no cumple umbral de calidad» (determinístico 95–96, auditor LLM 58 < 92).

@@ -161,4 +161,29 @@ describe("buildTasksPreviewMarkdownFromTasksJson", () => {
     assert.match(md, /- \[ \] T-001: Wire costos API/);
     assert.match(md, /Catalogo\.tsx/);
   });
+
+  it("por defecto conserva la etiqueta de pack Ariadne", () => {
+    const md = buildTasksPreviewMarkdownFromTasksJson(normalizeAriadneTasksJsonSeedToStore(SEED_PAYLOAD));
+    assert.match(md, /SSOT hidratado desde pack Ariadne/);
+    assert.match(md, /## Integration/);
+  });
+
+  it("origen generated no afirma Ariadne y agrupa por sección", () => {
+    const md = buildTasksPreviewMarkdownFromTasksJson(
+      {
+        tasks: [
+          { id: "T-001", title: "API", section: "Backend", status: "pending", targetFiles: ["a.ts"] },
+          { id: "T-002", title: "Vista", section: "Frontend", status: "done" },
+          { id: "T-003", title: "Otra API", section: "Backend", status: "pending" },
+        ],
+      },
+      { origin: "generated" },
+    );
+    assert.doesNotMatch(md, /Ariadne/);
+    assert.doesNotMatch(md, /## Integration/);
+    assert.match(md, /Cambia a «Fuente»/);
+    assert.match(md, /## Backend\n\n- \[ \] T-001: API/);
+    assert.match(md, /## Frontend\n\n- \[x\] T-002: Vista/);
+    assert.match(md, /- \[ \] T-003: Otra API/);
+  });
 });
