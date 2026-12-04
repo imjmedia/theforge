@@ -318,8 +318,10 @@ export default function WorkshopView({
         uiScreensMarkdown: uiScreensContent,
         hasUxTeam: project?.hasUxTeam === true,
         legacyBaseline: isLegacyProject,
+        specEngineVersion: project?.specEngineVersion,
       }),
     [
+      project?.specEngineVersion,
       effectiveMddTrimmed,
       blueprintContent,
       specContent,

@@ -4,6 +4,13 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Fixed — Tasks V2: «Regenerar Tasks» quedaba deshabilitado
+
+- **Síntoma:** en proyectos V2 la única forma de obtener Tasks era regenerar toda la cascada, aunque el botón «Regenerar Tasks» (y el «Generar» del estado vacío) existen.
+- **Causa:** `evaluateTasksGenerationPrerequisites` exigía Blueprint y Contratos API en prosa; V2 no persiste ninguno de los dos (Blueprint eliminado; API compilada del SystemSpecGraph), así que el botón mostraba «Genera antes: Blueprint, Contratos API» y no se podía pulsar.
+- **Corrección:** el prerrequisito acepta `specEngineVersion`; en V2 ya no pide Blueprint ni Contratos API. Sigue exigiendo MDD y Spec (y Pantallas si hay superficie web). El backend ya aceptaba V2 y el job `tasks` corre solo ese entregable.
+- **Pruebas:** `tasksGenerationPrerequisites.spec.ts`.
+
 ### Fixed — Vista previa de Tasks: ya no afirma que vienen de Ariadne
 
 - **Síntoma:** en un producto nuevo (GhostDoc V2) la pestaña Tasks mostraba «SSOT hidratado desde pack Ariadne (tasks_json_seed / cursor_tasks_markdown)» y un `## Integration`, aunque las tasks las generó la cascada de The Forge.
