@@ -20,6 +20,7 @@ export const specLiftSchema = systemSpecGraphSchema.pick({
   security: true,
   infra: true,
   technicalMetadata: true,
+  distribution: true,
 });
 export type SpecLift = z.infer<typeof specLiftSchema>;
 
@@ -117,6 +118,7 @@ export function mergeLockedSpec(seed: SystemSpecGraph, lift: unknown): MergeLock
     ...(parsed.security ? { security: parsed.security } : {}),
     ...(parsed.infra ? { infra: parsed.infra } : {}),
     ...(parsed.technicalMetadata ? { technicalMetadata: parsed.technicalMetadata } : {}),
+    ...(seed.distribution ? { distribution: seed.distribution } : parsed.distribution ? { distribution: parsed.distribution } : {}),
   });
 
   const entityNames = new Set(seed.entities.map((e) => e.name.toLowerCase()));

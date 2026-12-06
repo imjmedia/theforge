@@ -4,6 +4,27 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+## [v2.3.0] — 2026-12-05
+
+### Added — Compilación Condicional por Ediciones (SPLE / Open Core) opt-in en `SystemSpecGraph`
+
+> Soporte opcional de líneas de producto (modelo 150 %) sobre el motor V2: permite mantener una única fuente de verdad en `Stage.systemSpecGraph` (0 migraciones de BD) y compilar entregables, vistas, contratos y ZIPs aislados por edición (p. ej. `oss-core` Apache-2.0 y `commercial` Proprietary) sin afectar ni añadir ruido a productos de edición única.
+
+- **Esquemas y núcleo SPLE puro (`packages/shared-types`):**
+  - Nuevos contratos en `system-spec/distribution.schema.ts` (`distribution`, `editions[]` con `license` y `extends[]`, `extensionPoints[]`, `nodeEditionPatchSchema`) y atributo opcional `edition?` en todos los nodos relevantes del grafo y en `PagField` (campos parciales sobre entidades compartidas).
+  - Núcleo determinista en `system-spec/distribution.ts`: presets (`open-core`, `freemium`, `custom`), `resolveEditionClosure` (DAG acíclico), `validateDistributionStratification` (prohíbe dependencias `base → superior` y valida cada edición proyectada dentro de `validateSystemSpecGraph`), `projectSystemSpecForEdition` (`cumulative` y `delta`), `applyNodeEditionPatch` y `summarizeSpecNodesForDistribution`.
+  - Compiladores (`compile-system-spec-bundle.ts`, `compile-spec-markdown.ts`, `compile-agents-md.ts`, `minimal-handoff.util.ts`): compilación por edición/modo, subsección automática `### Frontera de Distribución y Puntos de Extensión` dentro de MDD §2 (preservando exactamente 7 secciones), `AGENTS.md ≤ 60` líneas con edición/licencia y regresión byte-a-byte intacta cuando `distribution` no está activa.
+  - `implementation-readiness.ts` señala licencias sin fijar y ediciones derivadas con módulos sin `extensionPoints`; `merge-locked-spec.ts` preserva `distribution`.
+- **Pipeline LLM V2 (`apps/api/src/modules/ai-analysis`):**
+  - `system-spec-normalize.util.ts`: normaliza alias LLM (`tier`/`plan`/`licenseTier` → `edition` kebab-case) y descarta etiquetas huérfanas cuando `distribution` no está habilitada.
+  - `mdd-graph-v2.ts` y `domain-auditor-v2.md`: `detectMultiEditionIntent` e inyección condicional del esquema de distribución (0 tokens extra en proyectos de edición única).
+- **API REST y Export aislado (`apps/api/src/modules/projects`):**
+  - `GET/PATCH :id/spec-engine/distribution` (`SpecEngineDistributionService` con `@ProjectScoped("read"|"contribute")`, CAS por `Stage.updatedAt`, validación fail-closed 422, recompilación determinista 0 LLM y sync de semáforo vía `StageSemaphoreSyncService`).
+  - Parámetros opcionales `?edition=&mode=cumulative|delta` en `GET :id/spec-engine/compiled`, `GET :id/export/repo-handoff`, `GET :id/export/sdd-bundle` y `GET :id/openapi.{json,yaml}`, sellando `distribution { edition, license, mode }` en `.theforge-project.json`; `v2-tasks-inputs.util.ts` anota `[edition]` en la tabla API para Tasks.
+- **Aislamiento JIT en MCP (`packages/mcp-server`):** `get_entity_contract`, `get_endpoint_contract`, `get_task_context` y `propose_spec_delta` soportan `edition` y `mode`, proyectando fail-closed para evitar fugas de nodos/campos comerciales.
+- **UI opt-in en Workshop (`apps/web`):** nuevo `DistributionManagerDialog` (presets, ediciones, puertos de extensión y asignación rápida de nodos con manejo de CAS 409/estratificación 422), selector de vista por edición/modo en `V2CompiledDocPanel` y selector de exportación aislada en `LlevarAlRepoWizardDialog` (invisibles cuando el proyecto no habilita distribución).
+- **Pruebas:** `distribution.spec.ts`, `compilers.spec.ts`, `implementation-readiness.spec.ts`, `evaluate-system-spec.spec.ts`, `system-spec-normalize.util.spec.ts`, `mdd-graph-v2.spec.ts`, `spec-engine-compiled.service.spec.ts`, `spec-engine-distribution.service.spec.ts`, `projects.access-wiring.spec.ts`, `stage-semaphore-writers.inventory.spec.ts`, `system-spec-compiler-validation.spec.ts`, `system-spec.tools.spec.ts` y `downloadRepoHandoff.spec.ts`.
+
 ### Fixed — Tasks V2: «Regenerar Tasks» quedaba deshabilitado
 
 - **Síntoma:** en proyectos V2 la única forma de obtener Tasks era regenerar toda la cascada, aunque el botón «Regenerar Tasks» (y el «Generar» del estado vacío) existen.

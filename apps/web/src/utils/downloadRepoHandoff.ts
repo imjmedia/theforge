@@ -1,6 +1,7 @@
 import {
   buildSpecKitBundleFiles,
   type AgentGovernanceScaffold,
+  type CompilationMode,
   type HandoffProfile,
   type SpecKitBundleFile,
   type SpecKitBundleInput,
@@ -44,6 +45,9 @@ export interface RepoHandoffApiResponse {
   featureDir: string;
   projectName: string;
   handoffProfile?: HandoffProfile;
+  edition?: string;
+  license?: string;
+  compilationMode?: CompilationMode;
   specKitFiles: SpecKitBundleFile[];
   agentGovernance: {
     present: boolean;
@@ -52,15 +56,41 @@ export interface RepoHandoffApiResponse {
   };
 }
 
+/** Construye la query y el nombre de archivo ZIP para `repo-handoff` (con edición opcional). */
+export function buildRepoHandoffExportRequest(
+  projectName: string,
+  profile?: HandoffProfile,
+  opts?: { edition?: string | null; mode?: CompilationMode },
+): { queryString: string; zipName: string } {
+  const params = new URLSearchParams();
+  if (profile) params.set("profile", profile);
+  const edition = opts?.edition?.trim();
+  if (edition) {
+    params.set("edition", edition);
+    if (opts?.mode && opts.mode !== "cumulative") {
+      params.set("mode", opts.mode);
+    }
+  }
+  const queryString = params.toString() ? `?${params.toString()}` : "";
+  const safeName = (projectName || "workshop").replace(/[^\w\u00C0-\u024F\-]/gi, "-").slice(0, 80);
+  const safeEdition = edition ? edition.replace(/[^a-z0-9-]/gi, "-").slice(0, 40) : "";
+  const modeSuffix = edition && opts?.mode === "delta" ? "-delta" : "";
+  const zipName = safeEdition
+    ? `${safeName}-${safeEdition}${modeSuffix}-repo-handoff.zip`
+    : `${safeName}-repo-handoff.zip`;
+  return { queryString, zipName };
+}
+
 /** Descarga ZIP handoff completo (spec-kit + gobernanza aplanada en raíz del ZIP). */
 export async function downloadRepoHandoffFromApi(
   projectId: string,
   projectName: string,
   profile?: HandoffProfile,
+  opts?: { edition?: string | null; mode?: CompilationMode },
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const profileQuery = profile ? `?profile=${encodeURIComponent(profile)}` : "";
+  const { queryString, zipName } = buildRepoHandoffExportRequest(projectName, profile, opts);
   const r = await apiFetch(
-    `${API_BASE}/projects/${projectId.trim()}/export/repo-handoff${profileQuery}`,
+    `${API_BASE}/projects/${projectId.trim()}/export/repo-handoff${queryString}`,
   );
   if (!r.ok) {
     return {
@@ -111,8 +141,6 @@ export async function downloadRepoHandoffFromApi(
   }
 
   const blob = await zip.generateAsync({ type: "blob" });
-  const safeName = (projectName || "workshop").replace(/[^\w\u00C0-\u024F\-]/gi, "-").slice(0, 80);
-  const zipName = `${safeName}-repo-handoff.zip`;
   triggerBrowserBlobDownload(blob, zipName);
   return { ok: true };
 }

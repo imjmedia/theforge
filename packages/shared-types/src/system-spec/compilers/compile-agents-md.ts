@@ -1,4 +1,5 @@
 import { buildMinimalAgentsMd } from "../../minimal-handoff.util.js";
+import type { SystemSpecProjectionMeta } from "../distribution.js";
 import type { SystemSpecGraph } from "../system-spec-graph.schema.js";
 import { resolveOrmAdapter } from "./compile-data-contract.js";
 
@@ -14,7 +15,11 @@ function buildPackageManagerCommands(pm: "pnpm" | "npm" | "yarn") {
 /**
  * Compila `AGENTS.md` determinista (≤ 60 líneas, 0 LLM) reutilizando `buildMinimalAgentsMd`.
  */
-export function compileSystemSpecToAgentsMd(spec: SystemSpecGraph, artifactPaths: string[]): string {
+export function compileSystemSpecToAgentsMd(
+  spec: SystemSpecGraph,
+  artifactPaths: string[],
+  opts?: { projection?: SystemSpecProjectionMeta },
+): string {
   const adapter = resolveOrmAdapter(spec.stack?.orm);
   const stackSummary = [
     spec.stack.runtime,
@@ -32,5 +37,14 @@ export function compileSystemSpecToAgentsMd(spec: SystemSpecGraph, artifactPaths
     orm: adapter.orm,
     commands: buildPackageManagerCommands(spec.stack.packageManager ?? "pnpm"),
     artifactPaths,
+    ...(opts?.projection
+      ? {
+          distributionBanner: {
+            edition: opts.projection.edition.id,
+            license: opts.projection.edition.license,
+            mode: opts.projection.effectiveMode,
+          },
+        }
+      : {}),
   });
 }

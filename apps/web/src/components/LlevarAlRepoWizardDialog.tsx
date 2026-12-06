@@ -1,6 +1,15 @@
 import { useEffect, useState } from "react";
 import { FolderGit2, Loader2, CheckCircle2, AlertCircle, AlertTriangle } from "lucide-react";
-import type { HandoffProfile, SddAnalyzeReport, SpecEngineVersion } from "@theforge/shared-types";
+import type {
+  CompilationMode,
+  HandoffProfile,
+  SddAnalyzeReport,
+  SpecEngineVersion,
+} from "@theforge/shared-types";
+import {
+  fetchSpecDistribution,
+  type SpecDistributionResponse,
+} from "@/utils/specEngineMigrationApi";
 import {
   Dialog,
   DialogContent,
@@ -51,10 +60,33 @@ export function LlevarAlRepoWizardDialog({
     analyzeReportProp ?? null,
   );
   const [analyzeLoading, setAnalyzeLoading] = useState(false);
+  const [distInfo, setDistInfo] = useState<SpecDistributionResponse | null>(null);
+  const [selectedEdition, setSelectedEdition] = useState<string | null>(null);
+  const [selectedMode, setSelectedMode] = useState<CompilationMode>("cumulative");
 
   useEffect(() => {
     setProfile(specEngineVersion === "V2" ? "minimal-executable" : "legacy-full");
   }, [open, specEngineVersion]);
+
+  useEffect(() => {
+    if (!open || !projectId || specEngineVersion !== "V2") {
+      setDistInfo(null);
+      setSelectedEdition(null);
+      setSelectedMode("cumulative");
+      return;
+    }
+    const ctrl = new AbortController();
+    fetchSpecDistribution(projectId, ctrl.signal)
+      .then((res) => {
+        setDistInfo(res);
+        setSelectedEdition(res.enabled && res.distribution ? res.distribution.defaultEdition : null);
+        setSelectedMode("cumulative");
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setDistInfo(null);
+      });
+    return () => ctrl.abort();
+  }, [open, projectId, specEngineVersion]);
 
   useEffect(() => {
     if (analyzeReportProp) setAnalyzeReport(analyzeReportProp);
@@ -81,8 +113,12 @@ export function LlevarAlRepoWizardDialog({
   }, [open, projectId, analyzeReportProp]);
 
   const analyzeStatus = analyzeReport?.summary.status;
-  const handoffBlocked = analyzeStatus === "blocked";
+  const distEnabled = specEngineVersion === "V2" && distInfo?.enabled === true && Boolean(distInfo.distribution);
+  const distValidationBlocked = distEnabled && Boolean(selectedEdition) && distInfo?.validation.ok === false;
+  const handoffBlocked = analyzeStatus === "blocked" || distValidationBlocked;
   const handoffWarnings = analyzeStatus === "warnings";
+  const selectedEditionObj = distInfo?.distribution?.editions.find((e) => e.id === selectedEdition);
+  const canUseDelta = Boolean(selectedEditionObj && selectedEditionObj.extends.length > 0);
 
   const handleDownloadFull = async () => {
     if (!projectId || !hasMdd) return;
@@ -94,13 +130,19 @@ export function LlevarAlRepoWizardDialog({
     }
     setBusy(true);
     try {
-      const result = await downloadRepoHandoffFromApi(projectId, projectName, profile);
+      const editionOpts =
+        distEnabled && selectedEdition
+          ? { edition: selectedEdition, mode: canUseDelta ? selectedMode : "cumulative" }
+          : undefined;
+      const result = await downloadRepoHandoffFromApi(projectId, projectName, profile, editionOpts);
       if (result.ok) {
         setStep("done");
         onSuccess?.(
-          profile === "minimal-executable"
-            ? "✅ ZIP repo-handoff descargado (minimalista híbrido v2)"
-            : "✅ ZIP repo-handoff descargado (spec-kit + gobernanza reconciliada)",
+          editionOpts
+            ? `✅ ZIP repo-handoff descargado (edición ${editionOpts.edition} · ${editionOpts.mode})`
+            : profile === "minimal-executable"
+              ? "✅ ZIP repo-handoff descargado (minimalista híbrido v2)"
+              : "✅ ZIP repo-handoff descargado (spec-kit + gobernanza reconciliada)",
         );
       } else {
         onError?.(result.error ?? "No se pudo generar el bundle de handoff.");
@@ -221,6 +263,91 @@ export function LlevarAlRepoWizardDialog({
                 })}
               </div>
             </div>
+
+            {distEnabled && distInfo?.distribution ? (
+              <div className="space-y-2 rounded-lg border border-[var(--border)] p-3">
+                <p className="text-xs font-medium text-[var(--foreground)]">
+                  Edición a exportar (ZIP aislado)
+                </p>
+                {distValidationBlocked ? (
+                  <div className="flex items-start gap-2 rounded-md bg-[color-mix(in_oklch,var(--destructive)_12%,var(--card))] p-2 text-xs text-[var(--destructive)]">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                    <span>
+                      Estratificación inválida: {distInfo.validation.errors[0]}. Corrige la frontera en «Ediciones» antes de exportar.
+                    </span>
+                  </div>
+                ) : null}
+                <div className="grid gap-1.5 sm:grid-cols-2" role="radiogroup" aria-label="Edición a exportar">
+                  {distInfo.distribution.editions.map((ed) => {
+                    const active = selectedEdition === ed.id;
+                    return (
+                      <button
+                        key={ed.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        disabled={busy}
+                        onClick={() => {
+                          setSelectedEdition(ed.id);
+                          if (ed.extends.length === 0) setSelectedMode("cumulative");
+                        }}
+                        className={cn(
+                          "flex flex-col items-start gap-0.5 rounded-lg border px-2.5 py-1.5 text-left transition-colors",
+                          active
+                            ? "border-[var(--primary)] bg-[color-mix(in_oklch,var(--primary)_8%,var(--card))]"
+                            : "border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]/45",
+                        )}
+                      >
+                        <span className="text-xs font-semibold text-[var(--foreground)]">
+                          {ed.name}{" "}
+                          <span className="font-mono text-[10px] font-normal text-[var(--muted-foreground)]">
+                            ({ed.license})
+                          </span>
+                        </span>
+                        <span className="text-[11px] text-[var(--muted-foreground)]">
+                          {ed.repoHint || ed.id}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={selectedEdition === null}
+                    disabled={busy}
+                    onClick={() => {
+                      setSelectedEdition(null);
+                      setSelectedMode("cumulative");
+                    }}
+                    className={cn(
+                      "flex flex-col items-start gap-0.5 rounded-lg border px-2.5 py-1.5 text-left transition-colors",
+                      selectedEdition === null
+                        ? "border-[var(--primary)] bg-[color-mix(in_oklch,var(--primary)_8%,var(--card))]"
+                        : "border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]/45",
+                    )}
+                  >
+                    <span className="text-xs font-semibold text-[var(--foreground)]">Maestro completo</span>
+                    <span className="text-[11px] text-[var(--muted-foreground)]">
+                      Todas las ediciones (modelo 150 %)
+                    </span>
+                  </button>
+                </div>
+                {canUseDelta ? (
+                  <div className="flex items-center gap-2 pt-1 text-xs">
+                    <span className="text-[var(--muted-foreground)]">Modo:</span>
+                    <select
+                      value={selectedMode}
+                      onChange={(e) => setSelectedMode(e.target.value as CompilationMode)}
+                      aria-label="Modo de exportación de edición"
+                      className="rounded-md border border-[var(--border)] bg-[var(--card)] px-2 py-1 text-xs"
+                    >
+                      <option value="cumulative">Acumulativo (app autocontenida)</option>
+                      <option value="delta">Solo delta (repo de extensiones)</option>
+                    </select>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
 
             <p className="font-medium">El ZIP incluye:</p>
             {profile === "minimal-executable" ? (

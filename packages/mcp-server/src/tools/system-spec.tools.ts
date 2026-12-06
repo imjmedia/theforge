@@ -1,7 +1,14 @@
 import {
   buildDocumentationGapPayloadFromSpecDelta,
+  compilationModeSchema,
   deriveTaskVerificationCommands,
+  DistributionNotEnabledError,
+  EditionCycleError,
+  projectSystemSpecForEdition,
   specDeltaProposalSchema,
+  systemSpecGraphSchema,
+  UnknownEditionError,
+  type CompilationMode,
 } from "@theforge/shared-types";
 import { z } from "zod";
 import { pickPrimaryStageFromApi, resolveTasksSsotFromProjectApi } from "../mcp-ssot.util.js";
@@ -37,6 +44,8 @@ export const SYSTEM_SPEC_TOOLS: McpTool[] = [
         projectId: { type: "string" },
         entityName: { type: "string" },
         stageId: { type: "string", description: "Etapa objetivo (default: activa)" },
+        edition: { type: "string", description: "Edición de distribución opcional (ej. oss-core) para aislar contratos" },
+        mode: { type: "string", enum: ["cumulative", "delta"], description: "Modo de proyección (default: cumulative)" },
       },
       required: ["projectId", "entityName"],
     },
@@ -52,6 +61,8 @@ export const SYSTEM_SPEC_TOOLS: McpTool[] = [
         path: { type: "string" },
         method: { type: "string" },
         stageId: { type: "string" },
+        edition: { type: "string", description: "Edición de distribución opcional (ej. oss-core) para aislar contratos" },
+        mode: { type: "string", enum: ["cumulative", "delta"], description: "Modo de proyección (default: cumulative)" },
       },
       required: ["projectId", "path"],
     },
@@ -66,6 +77,8 @@ export const SYSTEM_SPEC_TOOLS: McpTool[] = [
         projectId: { type: "string" },
         taskId: { type: "string" },
         stageId: { type: "string" },
+        edition: { type: "string", description: "Edición de distribución opcional (ej. oss-core) para aislar contratos" },
+        mode: { type: "string", enum: ["cumulative", "delta"], description: "Modo de proyección (default: cumulative)" },
       },
       required: ["projectId"],
     },
@@ -79,6 +92,7 @@ export const SYSTEM_SPEC_TOOLS: McpTool[] = [
       properties: {
         projectId: { type: "string" },
         stageId: { type: "string", description: "Etapa objetivo (default: activa)" },
+        edition: { type: "string", description: "Edición de distribución opcional cuando el agente trabaja acotado a una edición" },
         targetSection: {
           type: "string",
           enum: ["entities", "endpoints", "invariants", "services", "screens", "security", "infra", "adrs"],
@@ -138,6 +152,17 @@ const err = (error: string, extra: Rec = {}) => JSON.stringify({ error, ...extra
 async function load(api: McpApiClient, args: Rec) {
   const projectId = str(args.projectId);
   const stageId = str(args.stageId) || undefined;
+  const requestedEdition = str(args.edition).trim() || undefined;
+  const rawMode = str(args.mode).trim();
+  let mode: CompilationMode = "cumulative";
+  if (rawMode) {
+    const parsedMode = compilationModeSchema.safeParse(rawMode);
+    if (!parsedMode.success) {
+      return { fail: err(`Modo de compilación inválido '${rawMode}'. Usa 'cumulative' o 'delta'.`) };
+    }
+    mode = parsedMode.data;
+  }
+
   const project = (await api.get(`/projects/${projectId}`)) as Rec;
   const stage = pickStage(project, stageId);
   if (stageId && !stage) {
@@ -145,7 +170,40 @@ async function load(api: McpApiClient, args: Rec) {
   }
   const { graph, source } = pickGraph(stage, project);
   if (!graph) return { fail: err("La etapa no tiene systemSpecGraph ni architectureGraph", { projectId, stageId: stage?.id ?? null }) };
-  return { project, stage, graph, source, projectId };
+
+  if (requestedEdition) {
+    const parsedSpec = systemSpecGraphSchema.safeParse(graph);
+    if (!parsedSpec.success) {
+      return {
+        fail: err("El grafo de la etapa no es un SystemSpecGraph V2 válido para filtrar por edición", {
+          projectId,
+          stageId: stage?.id ?? null,
+        }),
+      };
+    }
+    try {
+      const projected = projectSystemSpecForEdition(parsedSpec.data, requestedEdition, { mode });
+      return {
+        project,
+        stage,
+        graph: projected.spec as unknown as Rec,
+        source,
+        projectId,
+        edition: projected.projection.edition.id,
+        mode: projected.projection.effectiveMode,
+      };
+    } catch (e) {
+      if (e instanceof UnknownEditionError) {
+        return { fail: err(e.message, { code: e.code, availableEditions: e.availableEditions }) };
+      }
+      if (e instanceof DistributionNotEnabledError || e instanceof EditionCycleError) {
+        return { fail: err(e.message, { code: e.code }) };
+      }
+      throw e;
+    }
+  }
+
+  return { project, stage, graph, source, projectId, edition: undefined as string | undefined, mode: undefined as CompilationMode | undefined };
 }
 
 function endpointOut(ep: Rec) {
@@ -180,13 +238,19 @@ export function createSystemSpecHandlers(api: McpApiClient): Record<string, McpH
       const entities = arr(r.graph.entities);
       const entity = entities.find((e) => entityName(e).toLowerCase() === name.toLowerCase());
       if (!entity) {
-        return err(`Entidad '${name}' no encontrada`, { availableEntities: entities.map(entityName), source: r.source });
+        return err(
+          r.edition
+            ? `Entidad '${name}' no disponible en la edición '${r.edition}'`
+            : `Entidad '${name}' no encontrada`,
+          { availableEntities: entities.map(entityName), source: r.source, ...(r.edition ? { edition: r.edition } : {}) },
+        );
       }
       const ename = entityName(entity);
       return JSON.stringify({
         projectId: r.projectId,
         stageId: r.stage?.id ?? null,
         source: r.source,
+        ...(r.edition ? { edition: r.edition, mode: r.mode } : {}),
         entity,
         invariants: arr(r.graph.invariants).filter((i) => mentions(i, ename)),
         endpoints: arr(r.graph.endpoints)
@@ -205,15 +269,22 @@ export function createSystemSpecHandlers(api: McpApiClient): Record<string, McpH
         (e) => normPath(str(e.path)) === path && (!method || str(e.method).toUpperCase() === method),
       );
       if (matches.length === 0) {
-        return err(`Endpoint '${method} ${args.path}' no encontrado`, {
-          availableEndpoints: eps.map((e) => `${str(e.method)} ${str(e.path)}`),
-          source: r.source,
-        });
+        return err(
+          r.edition
+            ? `Endpoint '${method} ${args.path}' no disponible en la edición '${r.edition}'`
+            : `Endpoint '${method} ${args.path}' no encontrado`,
+          {
+            availableEndpoints: eps.map((e) => `${str(e.method)} ${str(e.path)}`),
+            source: r.source,
+            ...(r.edition ? { edition: r.edition } : {}),
+          },
+        );
       }
       return JSON.stringify({
         projectId: r.projectId,
         stageId: r.stage?.id ?? null,
         source: r.source,
+        ...(r.edition ? { edition: r.edition, mode: r.mode } : {}),
         endpoints: matches.map(endpointOut),
       });
     },
@@ -273,6 +344,7 @@ export function createSystemSpecHandlers(api: McpApiClient): Record<string, McpH
         projectId: r.projectId,
         stageId: r.stage?.id ?? null,
         source: r.source,
+        ...(r.edition ? { edition: r.edition, mode: r.mode } : {}),
         task,
         verificationCommands,
         contracts: { entities, endpoints: endpoints.map(endpointOut), invariants },
@@ -285,7 +357,11 @@ export function createSystemSpecHandlers(api: McpApiClient): Record<string, McpH
         return err("Propuesta de delta inválida para SystemSpecGraph", { issues: parsed.error.issues });
       }
       const proposal = parsed.data;
-      const r = await load(api, { projectId: proposal.projectId, stageId: proposal.stageId });
+      const r = await load(api, {
+        projectId: proposal.projectId,
+        stageId: proposal.stageId,
+        edition: args.edition,
+      });
       if ("fail" in r) return r.fail as string;
       const stageId = str(r.stage?.id);
       if (!stageId) return err("No se encontró etapa activa para registrar el delta", { projectId: r.projectId });

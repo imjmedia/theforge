@@ -51,6 +51,7 @@ import {
   systemSpecGraphSchema,
   type AgentGovernanceScaffold,
   type ComplexityLevel,
+  type CompilationMode,
   type DocumentPathEntry,
   type SddAgentGovernanceAnalyzeSlice,
   type SpecKitBundleFile,
@@ -217,6 +218,7 @@ export function designFirstRepoHandoffFiles(
 export function buildMinimalRepoHandoffExport(
   project: ProjectWithStages,
   stage: Stage | null | undefined,
+  opts?: { edition?: string; mode?: CompilationMode },
 ): SpecKitBundleFile[] {
   const deliverables = buildProjectDeliverableExportInput(project, stage);
   const tasksSsot = resolveProjectTasksSsot({
@@ -230,53 +232,76 @@ export function buildMinimalRepoHandoffExport(
     : null;
   const architectureGraph = parsedPag?.success ? parsedPag.data : null;
 
-  const extraFiles: SpecKitBundleFile[] = [
-    ...designFirstRepoHandoffFiles(project, stage).filter((f) => !f.path.startsWith("docs/sdd/")),
-    ...listArchitectureDecisionFiles(project.agentGovernanceContent).map((f) => ({
-      path: f.path,
-      content: f.content,
-    })),
-    theforgeProjectJsonSpecKitFile(project),
-  ];
+  const edition = opts?.edition?.trim() || undefined;
+  const mode: CompilationMode = opts?.mode ?? "cumulative";
 
   const parsedSystemSpec = stage?.systemSpecGraph
     ? systemSpecGraphSchema.safeParse(stage.systemSpecGraph)
     : null;
   if (parsedSystemSpec?.success) {
+    const bundle = compileSystemSpecBundle(
+      parsedSystemSpec.data,
+      edition ? { edition, mode } : undefined,
+    );
+    const distributionStamp = bundle.projection
+      ? {
+          edition: bundle.projection.edition.id,
+          license: bundle.projection.edition.license,
+          mode: bundle.projection.effectiveMode,
+        }
+      : undefined;
+
     const systemSpecExtraFiles: SpecKitBundleFile[] = [];
 
-    const uiRaw = (deliverables.uiScreensMarkdown ?? "").trim();
-    if (uiRaw) {
-      const { pantallas, uiProjectJson } = splitPantallasAndUiProject(uiRaw);
-      if ((pantallas || uiRaw).trim()) {
+    // Cuando se exporta una edición filtrada, no se mezclan entregables crudos sin filtrar (uiScreens/TASKS/ADRs V1)
+    // para evitar fugas de pantallas o entidades comerciales hacia ediciones base como `oss-core`.
+    if (!edition) {
+      const uiRaw = (deliverables.uiScreensMarkdown ?? "").trim();
+      if (uiRaw) {
+        const { pantallas, uiProjectJson } = splitPantallasAndUiProject(uiRaw);
+        if ((pantallas || uiRaw).trim()) {
+          systemSpecExtraFiles.push({
+            path: "design/pantallas.md",
+            content: `${(pantallas || uiRaw).trim()}\n`,
+          });
+        }
+        if (uiProjectJson?.trim()) {
+          systemSpecExtraFiles.push({
+            path: "design/ui-project.json",
+            content: `${uiProjectJson.trim()}\n`,
+          });
+        }
+      }
+
+      const tasksMd = (tasksSsot.markdown ?? deliverables.tasksMarkdown ?? "").trim();
+      if (tasksMd) {
         systemSpecExtraFiles.push({
-          path: "design/pantallas.md",
-          content: `${(pantallas || uiRaw).trim()}\n`,
+          path: "TASKS.md",
+          content: `${tasksMd}\n`,
         });
       }
-      if (uiProjectJson?.trim()) {
+      if (tasksSsot.hasTasksJson && tasksSsot.tasksJson) {
         systemSpecExtraFiles.push({
-          path: "design/ui-project.json",
-          content: `${uiProjectJson.trim()}\n`,
+          path: "tasks.json",
+          content: `${JSON.stringify(tasksSsot.tasksJson, null, 2)}\n`,
         });
       }
     }
 
-    const tasksMd = (tasksSsot.markdown ?? deliverables.tasksMarkdown ?? "").trim();
-    if (tasksMd) {
-      systemSpecExtraFiles.push({
-        path: "TASKS.md",
-        content: `${tasksMd}\n`,
-      });
-    }
-    if (tasksSsot.hasTasksJson && tasksSsot.tasksJson) {
-      systemSpecExtraFiles.push({
-        path: "tasks.json",
-        content: `${JSON.stringify(tasksSsot.tasksJson, null, 2)}\n`,
-      });
-    }
+    const rawExtras: SpecKitBundleFile[] = [
+      ...(edition ? [] : designFirstRepoHandoffFiles(project, stage).filter((f) => !f.path.startsWith("docs/sdd/"))),
+      ...(edition
+        ? []
+        : listArchitectureDecisionFiles(project.agentGovernanceContent).map((f) => ({
+            path: f.path,
+            content: f.content,
+          }))),
+      theforgeProjectJsonSpecKitFile(project, {
+        ...(distributionStamp ? { distribution: distributionStamp } : {}),
+      }),
+    ];
 
-    for (const file of extraFiles) {
+    for (const file of rawExtras) {
       const normalizedPath = file.path.startsWith("docs/sdd/decisions/")
         ? file.path.replace(/^docs\/sdd\//, "")
         : file.path;
@@ -294,8 +319,18 @@ export function buildMinimalRepoHandoffExport(
 
     return compileSystemSpecBundle(parsedSystemSpec.data, {
       extraFiles: systemSpecExtraFiles,
+      ...(edition ? { edition, mode } : {}),
     }).files;
   }
+
+  const extraFiles: SpecKitBundleFile[] = [
+    ...designFirstRepoHandoffFiles(project, stage).filter((f) => !f.path.startsWith("docs/sdd/")),
+    ...listArchitectureDecisionFiles(project.agentGovernanceContent).map((f) => ({
+      path: f.path,
+      content: f.content,
+    })),
+    theforgeProjectJsonSpecKitFile(project),
+  ];
 
   return buildMinimalExecutableHandoffFiles({
     projectName: project.name,
@@ -731,7 +766,10 @@ export function hashHandoffContent(content: string): string {
 /** JSON raíz del handoff para vincular repo destino con The Forge MCP. */
 export function buildTheforgeProjectJson(
   project: ProjectWithStages,
-  options?: { handoffVersion?: string },
+  options?: {
+    handoffVersion?: string;
+    distribution?: { edition: string; license: string; mode: CompilationMode };
+  },
 ): TheforgeProjectJson {
   const stage = pickPrimaryStage(project.stages);
   const featureDir = specKitFeatureDir(stage?.ordinal ?? 1, project.name);
@@ -751,6 +789,7 @@ export function buildTheforgeProjectJson(
     exportedAt: new Date().toISOString(),
     artifactPaths,
     mcp: { tool: "report_documentation_gap" },
+    ...(options?.distribution ? { distribution: options.distribution } : {}),
     ...(deliveryGate
       ? {
           deliveryGate: {
@@ -766,7 +805,10 @@ export function buildTheforgeProjectJson(
 
 export function theforgeProjectJsonSpecKitFile(
   project: ProjectWithStages,
-  options?: { handoffVersion?: string },
+  options?: {
+    handoffVersion?: string;
+    distribution?: { edition: string; license: string; mode: CompilationMode };
+  },
 ): SpecKitBundleFile {
   const json = buildTheforgeProjectJson(project, options);
   return {

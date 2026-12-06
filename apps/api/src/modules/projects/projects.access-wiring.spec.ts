@@ -56,6 +56,11 @@ describe("ProjectsController: nivel de acceso por handler", () => {
     assert.equal(spec.key ?? "id", "id");
   });
 
+  it("spec-engine/distribution exige read en GET y contribute en PATCH", () => {
+    assert.equal(oneSpec(ProjectsController, "specEngineGetDistribution").level, "read");
+    assert.equal(oneSpec(ProjectsController, "specEngineUpdateDistribution").level, "contribute");
+  });
+
   it("PATCH :id exige contribute", () => {
     assert.equal(oneSpec(ProjectsController, "update").level, "contribute");
   });

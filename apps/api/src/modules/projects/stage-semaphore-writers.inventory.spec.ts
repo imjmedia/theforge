@@ -26,6 +26,8 @@ const ALLOWED_DOC_WRITERS = new Set([
   "document-clarify.util.ts",
   // Migración V1→V2: persiste MDD/SPEC compilados en una transacción con CAS y los restaura en el rollback.
   "spec-engine-migration.service.ts",
+  // Compilación por ediciones V2: recompila MDD/SPEC determinísticamente en transacción con CAS y sincroniza semáforo vía StageSemaphoreSyncService.
+  "spec-engine-distribution.service.ts",
 ]);
 
 /** Único escritor de `Stage.status` / `precisionScore` por evaluación del núcleo. */

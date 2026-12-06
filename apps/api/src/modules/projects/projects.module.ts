@@ -43,6 +43,7 @@ import { ProjectNotionPortabilityService } from "./project-notion-portability.se
 import { UpstreamPropagateService } from "./upstream-propagate.service.js";
 import { SpecEngineMigrationService } from "./spec-engine-migration.service.js";
 import { SpecEngineCompiledService } from "./spec-engine-compiled.service.js";
+import { SpecEngineDistributionService } from "./spec-engine-distribution.service.js";
 import { SpecEngineMigrationGuard } from "./spec-engine-migration.guard.js";
 import { PluginModule } from "../../plugins/plugin.module.js";
 
@@ -94,6 +95,7 @@ import { PluginModule } from "../../plugins/plugin.module.js";
     UpstreamPropagateService,
     SpecEngineMigrationService,
     SpecEngineCompiledService,
+    SpecEngineDistributionService,
     SpecEngineMigrationGuard,
   ],
   exports: [ProjectsService, ProjectIntegrationService, IntegrationAgentService, ProjectMergeService, PROJECTS_ORCHESTRATOR_PORT, DeliverablesQueueService, ProjectGenerationGuardService, PlanValidationService, UpstreamPropagateService, SpecEngineMigrationGuard],

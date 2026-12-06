@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { systemSpecGraphSchema } from "@theforge/shared-types";
 import {
+  normalizeEditionSlug,
   normalizeInfraImage,
   normalizeSystemSpecDraft,
   splitConstraintList,
@@ -192,5 +193,63 @@ describe("normalizeInfraImage / infra.services[].image", () => {
     assert.deepEqual(out.infra.services.map((x) => x.image), ["postgres:16", "redis:7"]);
     assert.equal(seen.length, 1);
     assert.match(seen[0]!.reason, /postgres:16/);
+  });
+});
+
+describe("CL-23: normalización de ediciones (tier/plan → edition kebab-case)", () => {
+  it("normaliza slugs y alias cuando distribution.enabled=true", () => {
+    assert.equal(normalizeEditionSlug("OSS Core"), "oss-core");
+    assert.equal(normalizeEditionSlug("Enterprise_Plus"), "enterprise-plus");
+    assert.equal(normalizeEditionSlug("123-bad"), undefined);
+
+    const out = normalizeSystemSpecDraft({
+      distribution: {
+        enabled: true,
+        defaultEdition: "OSS Core",
+        editions: [
+          { id: "OSS Core", name: "Core", license: "Apache-2.0", extends: [] },
+          { id: "Commercial_Plus", name: "Comercial", license: "Proprietary", extends: ["OSS Core"] },
+        ],
+      },
+      entities: [
+        {
+          name: "User",
+          tier: "OSS Core",
+          fields: [
+            { name: "id", type: "UUID" },
+            { name: "stripe_id", type: "String", plan: "Commercial_Plus" },
+          ],
+        },
+      ],
+      infra: { envVars: [{ name: "STRIPE_KEY", licenseTier: "Commercial_Plus" }] },
+    }) as {
+      distribution: { defaultEdition: string; editions: { id: string; extends: string[] }[] };
+      entities: { edition?: string; tier?: string; fields: { edition?: string; plan?: string }[] }[];
+      infra: { envVars: { edition?: string }[] };
+    };
+
+    assert.equal(out.distribution.defaultEdition, "oss-core");
+    assert.deepEqual(
+      out.distribution.editions.map((e) => e.id),
+      ["oss-core", "commercial-plus"],
+    );
+    assert.deepEqual(out.distribution.editions[1]!.extends, ["oss-core"]);
+    assert.equal(out.entities[0]!.edition, "oss-core");
+    assert.equal(out.entities[0]!.tier, undefined);
+    assert.equal(out.entities[0]!.fields[1]!.edition, "commercial-plus");
+    assert.equal(out.infra.envVars[0]!.edition, "commercial-plus");
+  });
+
+  it("descarta etiquetas de edición huérfanas cuando no hay distribution habilitada", () => {
+    const seen: NormalizeDiscard[] = [];
+    const out = normalizeSystemSpecDraft(
+      {
+        entities: [{ name: "Order", tier: "commercial", fields: [{ name: "id", type: "UUID" }] }],
+      },
+      { onDiscard: (d) => seen.push(d) },
+    ) as { entities: { edition?: string; tier?: string }[] };
+    assert.equal(out.entities[0]!.edition, undefined);
+    assert.equal(out.entities[0]!.tier, undefined);
+    assert.ok(seen.some((s) => s.field === "tier" && /distribution no está habilitada/i.test(s.reason)));
   });
 });

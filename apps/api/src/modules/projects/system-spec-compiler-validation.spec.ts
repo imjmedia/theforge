@@ -438,4 +438,78 @@ describe("SystemSpecGraph Phase 2 mechanical compiler validation", () => {
     });
     assert.equal(upsertCalls.length, 1);
   });
+
+  it("Paso 9: buildMinimalRepoHandoffExport con edition=oss-core aísla 100% los artefactos comerciales y sella .theforge-project.json", () => {
+    const multiSpec = systemSpecGraphSchema.parse({
+      projectName: "ForgeOpenCore",
+      summary: "Producto Open Core",
+      distribution: {
+        enabled: true,
+        defaultEdition: "oss-core",
+        editions: [
+          { id: "oss-core", name: "OSS Core", license: "Apache-2.0", extends: [] },
+          { id: "commercial", name: "Commercial", license: "Proprietary", extends: ["oss-core"] },
+        ],
+        extensionPoints: [],
+      },
+      entities: [
+        {
+          name: "User",
+          tableName: "users",
+          primaryKey: "id",
+          edition: "oss-core",
+          fields: [
+            { name: "id", type: "UUID", required: true, constraints: [{ type: "unique" }] },
+            { name: "stripe_customer_id", type: "String", required: false, edition: "commercial", constraints: [] },
+          ],
+        },
+        {
+          name: "BillingPlan",
+          tableName: "billing_plans",
+          primaryKey: "id",
+          edition: "commercial",
+          fields: [{ name: "id", type: "UUID", required: true, edition: "commercial", constraints: [{ type: "unique" }] }],
+        },
+      ],
+      endpoints: [
+        { path: "/api/v1/users", method: "GET", authRequired: false, targetEntity: "User", edition: "oss-core" },
+        { path: "/api/v1/billing/plans", method: "GET", authRequired: false, targetEntity: "BillingPlan", edition: "commercial" },
+      ],
+      infra: {
+        envVars: [
+          { name: "DATABASE_URL", required: true, example: "postgres://db", edition: "oss-core" },
+          { name: "STRIPE_SECRET_KEY", required: true, example: "sk_live", edition: "commercial" },
+        ],
+      },
+    });
+
+    const project = {
+      id: "proj-oc",
+      name: "ForgeOpenCore",
+      specEngineVersion: "V2",
+      stages: [{ id: "st-1", ordinal: 1, workflowStatus: "ACTIVE", systemSpecGraph: multiSpec }],
+    } as never;
+    const stage = (project as { stages: unknown[] }).stages[0] as never;
+
+    const ossFiles = buildMinimalRepoHandoffExport(project, stage, { edition: "oss-core" });
+    const joined = ossFiles.map((f) => f.content).join("\n");
+    assert.equal(joined.includes("BillingPlan"), false);
+    assert.equal(joined.includes("stripe_customer_id"), false);
+    assert.equal(joined.includes("STRIPE_SECRET_KEY"), false);
+
+    const projectJson = ossFiles.find((f) => f.path === ".theforge-project.json");
+    assert.ok(projectJson);
+    const parsedMeta = JSON.parse(projectJson.content) as {
+      distribution?: { edition: string; license: string; mode: string };
+    };
+    assert.deepEqual(parsedMeta.distribution, {
+      edition: "oss-core",
+      license: "Apache-2.0",
+      mode: "cumulative",
+    });
+
+    const agents = ossFiles.find((f) => f.path === "AGENTS.md")!;
+    assert.ok(agents.content.trimEnd().split("\n").length <= 60);
+    assert.match(agents.content, /oss-core/);
+  });
 });

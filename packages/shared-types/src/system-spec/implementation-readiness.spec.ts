@@ -84,3 +84,27 @@ describe("catálogo de errores determinista", () => {
     assert.match(compileSystemSpecToMdd7Sections(spec), /### Catálogo de Errores[\s\S]*`PDF_SIN_CAPA_TEXTO` \| 422/);
   });
 });
+
+describe("implementation-readiness — distribución multi-edición", () => {
+  it("señala licencia por fijar y edición derivada con módulos sin extensionPoints", () => {
+    const multi = systemSpecGraphSchema.parse({
+      projectName: "OpenCoreDemo",
+      distribution: {
+        enabled: true,
+        defaultEdition: "oss-core",
+        editions: [
+          { id: "oss-core", name: "Core", license: "por definir", extends: [] },
+          { id: "commercial", name: "Comercial", license: "Proprietary", extends: ["oss-core"] },
+        ],
+        extensionPoints: [],
+      },
+      services: [
+        { name: "core-api", layer: "backend_module", edition: "oss-core" },
+        { name: "enterprise-sso", layer: "backend_module", edition: "commercial" },
+      ],
+    });
+    const distGaps = collectImplementationReadinessGaps(multi);
+    assert.ok(distGaps.some((g) => g.refs.includes("oss-core") && /licencia/i.test(g.description)));
+    assert.ok(distGaps.some((g) => g.refs.includes("enterprise-sso") && /extensionPoint/i.test(g.description)));
+  });
+});

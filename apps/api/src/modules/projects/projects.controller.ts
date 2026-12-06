@@ -57,6 +57,7 @@ import { ProjectNotionPortabilityService } from "./project-notion-portability.se
 import { UpstreamPropagateService } from "./upstream-propagate.service.js";
 import { SpecEngineMigrationService } from "./spec-engine-migration.service.js";
 import { SpecEngineCompiledService } from "./spec-engine-compiled.service.js";
+import { SpecEngineDistributionService } from "./spec-engine-distribution.service.js";
 import { SpecEngineMigrationGuard } from "./spec-engine-migration.guard.js";
 import { isWorkshopUpstreamLevelTab } from "@theforge/shared-types";
 
@@ -78,6 +79,7 @@ export class ProjectsController {
     private readonly access: ProjectAccessService,
     private readonly specEngineMigration: SpecEngineMigrationService,
     private readonly specEngineCompiled: SpecEngineCompiledService,
+    private readonly specEngineDistribution: SpecEngineDistributionService,
     private readonly migrationGuard: SpecEngineMigrationGuard,
   ) {}
 
@@ -363,8 +365,12 @@ export class ProjectsController {
   /** Bundle SDD compatible con spec-kit (JSON para cliente o integraciones). */
   @ProjectScoped("read")
   @Get(":id/export/sdd-bundle")
-  exportSddBundle(@Param("id") id: string) {
-    return this.sddIntegration.getExportBundle(id);
+  exportSddBundle(
+    @Param("id") id: string,
+    @Query("edition") edition?: string,
+    @Query("mode") mode?: string,
+  ) {
+    return this.sddIntegration.getExportBundle(id, { edition, mode });
   }
 
   /** Export completo del proyecto en ZIP Markdown & CSV (convención Notion). */
@@ -392,7 +398,12 @@ export class ProjectsController {
    */
   @ProjectScoped("read")
   @Get(":id/export/repo-handoff")
-  exportRepoHandoff(@Param("id") id: string, @Query("profile") profile?: string) {
+  exportRepoHandoff(
+    @Param("id") id: string,
+    @Query("profile") profile?: string,
+    @Query("edition") edition?: string,
+    @Query("mode") mode?: string,
+  ) {
     let parsedProfile: HandoffProfile | undefined;
     const trimmed = profile?.trim();
     if (trimmed) {
@@ -404,7 +415,7 @@ export class ProjectsController {
       }
       parsedProfile = parsed.data;
     }
-    return this.sddIntegration.getRepoHandoffExport(id, parsedProfile);
+    return this.sddIntegration.getRepoHandoffExport(id, parsedProfile, { edition, mode });
   }
 
   /**
@@ -412,8 +423,8 @@ export class ProjectsController {
    */
   @ProjectScoped("read")
   @Get(":id/openapi.json")
-  async exportOpenApiJson(@Param("id") id: string) {
-    return this.projects.getOpenApiSpec(id);
+  async exportOpenApiJson(@Param("id") id: string, @Query("edition") edition?: string) {
+    return this.projects.getOpenApiSpec(id, edition);
   }
 
   /**
@@ -421,11 +432,16 @@ export class ProjectsController {
    */
   @ProjectScoped("read")
   @Get(":id/openapi.yaml")
-  async exportOpenApiYaml(@Param("id") id: string, @Res() res: Response) {
-    const yaml = await this.projects.getOpenApiYaml(id);
+  async exportOpenApiYaml(
+    @Param("id") id: string,
+    @Query("edition") edition: string | undefined,
+    @Res() res: Response,
+  ) {
+    const yaml = await this.projects.getOpenApiYaml(id, edition);
+    const suffix = edition?.trim() ? `-${edition.trim()}` : "";
     res.set({
       "Content-Type": "text/yaml; charset=utf-8",
-      "Content-Disposition": `inline; filename="openapi-${id}.yaml"`,
+      "Content-Disposition": `inline; filename="openapi-${id}${suffix}.yaml"`,
     });
     res.send(yaml);
   }
@@ -618,8 +634,26 @@ export class ProjectsController {
   /** Compilados V2 (OpenAPI, contrato de datos, AGENTS.md, infra, SPEC/MDD) de la etapa activa. Solo lectura. */
   @ProjectScoped("read")
   @Get(":id/spec-engine/compiled")
-  specEngineCompiledArtifacts(@Param("id") id: string) {
-    return this.specEngineCompiled.getCompiled(id);
+  specEngineCompiledArtifacts(
+    @Param("id") id: string,
+    @Query("edition") edition?: string,
+    @Query("mode") mode?: string,
+  ) {
+    return this.specEngineCompiled.getCompiled(id, { edition, mode });
+  }
+
+  /** Configuración de distribución por ediciones y resumen de nodos del SystemSpecGraph. Solo lectura. */
+  @ProjectScoped("read")
+  @Get(":id/spec-engine/distribution")
+  specEngineGetDistribution(@Param("id") id: string) {
+    return this.specEngineDistribution.getDistribution(id);
+  }
+
+  /** Actualiza distribución y etiquetas `edition` de nodos de forma determinista (CAS + recompilación 0 LLM). */
+  @ProjectScoped("contribute")
+  @Patch(":id/spec-engine/distribution")
+  specEngineUpdateDistribution(@Param("id") id: string, @Body() body: unknown) {
+    return this.specEngineDistribution.updateDistribution(id, body);
   }
 
   /** Encola la migración (202). Modo `clone` migra una copia y responde con el `projectId` de la copia. */
