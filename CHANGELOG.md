@@ -4,6 +4,10 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Added — Botón «Ediciones» en la barra de `MDD (compilado)` (V2)
+
+- **`WorkshopMddPanel.tsx`:** añade el botón **«Ediciones»** junto a **«Editar patrones (SSOT)»** cuando el proyecto usa motor V2 compilado, abriendo `DistributionManagerDialog` y recargando automáticamente el MDD compilado tras guardar.
+
 ## [v2.3.0] — 2026-12-05
 
 ### Added — Compilación Condicional por Ediciones (SPLE / Open Core) opt-in en `SystemSpecGraph`

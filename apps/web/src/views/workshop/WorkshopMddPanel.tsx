@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { AlertTriangle, Layers, ListChecks, Loader2, RefreshCw, Sparkles, Trash2, Wand2, X } from "lucide-react";
 import {
   LEGACY_CHANGE_GATE_MESSAGE,
   LEGACY_INTEGRATION_HANDOFF_GATE_MESSAGE,
 } from "@theforge/shared-types";
 import MddViewer from "@/components/MddViewer";
+import { DistributionManagerDialog } from "@/components/DistributionManagerDialog";
 import { DocumentClarificationSection } from "@/components/DocumentClarificationSection";
 import { MddManualAudit } from "@/components/MddManualAudit";
 import { isMddStreamingLoading } from "@/store/workshop/helpers/mdd-chat-event";
@@ -69,6 +71,7 @@ export function WorkshopMddPanel({
   onPersistAndReviewMdd,
   onMddAuditUpdated,
 }: WorkshopMddPanelProps) {
+  const [distDialogOpen, setDistDialogOpen] = useState(false);
   // Mientras el stream del chat MDD escribe el editor, el textarea es de solo lectura: una edición del
   // usuario aquí se perdería con los `draft` y con un descarte del servidor.
   const mddStreaming = isMddStreamingLoading({ loading, loadingReason });
@@ -241,6 +244,18 @@ export function WorkshopMddPanel({
                                 Editar patrones (SSOT)
                               </WorkshopPanelButton>
                             )}
+                            {effectiveMddTrimmed.length > 0 && isV2Compiled && projectId?.trim() && (
+                              <WorkshopPanelButton
+                                tone="secondary"
+                                onClick={() => setDistDialogOpen(true)}
+                                disabled={loading || mddReviewing || mddReapplyingFormat}
+                                className="w-full justify-center lg:w-auto"
+                                title="Configura compilación condicional por ediciones (ej. Open Core: núcleo gratuito + edición comercial) sobre el SystemSpecGraph"
+                              >
+                                <WorkshopButtonIcon icon={Layers} tone="secondary" />
+                                Ediciones
+                              </WorkshopPanelButton>
+                            )}
                             {effectiveMddTrimmed.length > 0 && (
                               <WorkshopPanelButton
                                 tone="secondary"
@@ -376,6 +391,14 @@ export function WorkshopMddPanel({
                         />
                       </>
       )}
+      {isV2Compiled && projectId?.trim() ? (
+        <DistributionManagerDialog
+          open={distDialogOpen}
+          onOpenChange={setDistDialogOpen}
+          projectId={projectId}
+          onSaved={() => void onMddAuditUpdated()}
+        />
+      ) : null}
     </>
   );
 }
