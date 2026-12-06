@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { Prisma } from "@theforge/database";
 import { PrismaService } from "../../../prisma/prisma.service.js";
+import { EstimationRatesService } from "../../system-config/estimation-rates.service.js";
 import { pickPrimaryStage } from "../../projects/stage-helpers.js";
 import type {
   AuditorGaps,
@@ -445,7 +446,10 @@ export class EstimationService {
   private readonly estimationComplexityByKey = new Map<string, EstimationComplexity>();
   private readonly complexityLoads = new Map<string, Promise<EstimationComplexity>>();
 
-  constructor(private readonly prisma: PrismaService) { }
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly estimationRates?: EstimationRatesService,
+  ) { }
 
   /** Inicio de stream MDD o tras cargar proyecto: fija complejidad para `calculateLiveMetrics` sin pasarla en cada llamada. */
   cacheProjectComplexity(projectId: string, stageId: string | null | undefined, complexity: EstimationComplexity): void {
@@ -1117,6 +1121,7 @@ export class EstimationService {
     const metaTags = extractTechnicalMetadataTags(md);
     const costStatus =
       status === "green" ? ("VERDE" as const) : status === "yellow" ? ("AMARILLO" as const) : ("ROJO" as const);
+    const cachedRates = this.estimationRates?.getCachedRates();
     const cost = computeCostEstimation({
       entityCount,
       screenCount,
@@ -1124,6 +1129,8 @@ export class EstimationService {
       metadataTags: metaTags,
       infraFixedHours: 0,
       status: costStatus,
+      payrollRates: cachedRates?.payrollRates,
+      agencyRates: cachedRates?.agencyRates,
     });
     const totalHours = cost.totalHours;
     const roles = cost.teamStructure as Record<string, number>;

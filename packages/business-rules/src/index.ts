@@ -8,6 +8,9 @@
 export {
   BUFFER_FACTOR_WHEN_NOT_VERDE,
   computeCostEstimation,
+  DEFAULT_AGENCY_RATES_MXN_PER_ROLE,
+  DEFAULT_PAYROLL_RATES_MXN_PER_ROLE,
+  DELIVERY_ROLE_KEYS,
   getDefaultTeamStructure,
   HOURS_PER_ENDPOINT,
   HOURS_PER_ENTITY,
@@ -17,8 +20,10 @@ export {
   METADATA_MULTIPLIERS,
   RATES_MXN_PER_ROLE,
   RATE_MXN_PER_HOUR,
+  STANDARD_HOURS_PER_MONTH,
   type CostEstimationInput,
   type CostEstimationResult,
+  type DeliveryRoleKey,
   type KnownMetadataTag,
 } from "./cost-estimation.js";
 export {

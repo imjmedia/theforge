@@ -38,23 +38,23 @@ const CASES = [
   {
     id: "good-ecommerce-tienda-basica",
     fixture: "good-ecommerce-tienda-basica.md",
-    panelMxn: 171383.34,
-    webMxn: 171383.34,
-    persistMxn: 171383.34,
+    panelMxn: 60480,
+    webMxn: 60480,
+    persistMxn: 60480,
   },
   {
     id: "bad-ecommerce-tienda-basica",
     fixture: "bad-ecommerce-tienda-basica.md",
-    panelMxn: 209874.6,
-    webMxn: 209874.6,
-    persistMxn: 209874.6,
+    panelMxn: 73742.37,
+    webMxn: 73742.37,
+    persistMxn: 73742.37,
   },
   {
     id: "good-ecommerce-subsecciones",
     fixture: "good-ecommerce-tienda-basica-subsecciones.md",
-    panelMxn: 325357.73,
-    webMxn: 325357.73,
-    persistMxn: 325357.73,
+    panelMxn: 114235.97,
+    webMxn: 114235.97,
+    persistMxn: 114235.97,
   },
 ] as const;
 

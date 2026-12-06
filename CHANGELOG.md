@@ -4,6 +4,23 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+## [v2.4.0] — 2026-12-05
+
+### Added — Recalibración salarial 2026 por rol, edición manual e investigación real con IA (HITL)
+
+- **Doble tabla de tarifas 2026 (`packages/business-rules`):**
+  - `cost-estimation.ts` recalibra los 9 roles de entrega (`architect`, `techLead`, `pm`, `security`, `back`, `front`, `ux`, `qa`, `devops`) con referencia salarial México 2026 (base 160 h/mes): `DEFAULT_PAYROLL_RATES_MXN_PER_ROLE` (nómina interna → `totalMxn`) y `DEFAULT_AGENCY_RATES_MXN_PER_ROLE` (tarifa agencia ponderada por rol → `referenceSaleMxn`).
+  - `computeCostEstimation` acepta overrides opcionales `payrollRates` y `agencyRates` y reemplaza la tarifa plana única en `referenceSaleMxn` por el cálculo ponderado de agencia por rol.
+- **Contratos y persistencia (`packages/shared-types`, `apps/api`):**
+  - Nuevos esquemas Zod/TS en `estimation-rates.ts` (`EstimationRatesConfig`, `EstimationRatesSnapshot`, `EstimationRatesResearchRequest`, `EstimationRatesResearchProposal`).
+  - `EstimationRatesService` persiste las tablas en `AppConfig` (`estimation_rates_v1`, 0 migraciones de BD) con caché síncrona en memoria consumida por `CostCalculatorService` y `EstimationService`.
+  - Endpoints `super_admin` en `/admin/system-config/estimation-rates` (`GET`, `PUT`, `DELETE`) para lectura, ajuste manual y restauración a defaults 2026.
+- **Investigación web real con IA (`apps/api`):**
+  - `EstimationRatesResearchService` y `POST /admin/system-config/estimation-rates/research` ejecutan búsquedas web reales vía **Tavily** (`tavily_api_key` / `TAVILY_API_KEY`) y sintetizan con el LLM BYOK una propuesta comparativa por rol con justificaciones y fuentes verificadas (modo HITL: no sobrescribe BD sin confirmación).
+- **UI en Ajustes → Sistema → Coste (`apps/web`):**
+  - Nuevo `EstimationRatesCard` montado en `SystemConfigCard` (pestaña **Coste**): tabla editable por rol (nómina interna, tarifa agencia, equivalencia mensual y variación %), panel de investigación IA (región, año, contexto) y vista previa comparativa **Actual → Propuesta (Δ%)** con fuentes citadas y acciones **Confirmar y guardar en BD**, **Cargar en tabla para ajustar** o **Descartar**.
+- **Pruebas:** nuevos casos en `cost-estimation.spec.ts` y `estimation-rates.service.spec.ts`; actualización de snapshots 2026 en `cost-parity.characterization.spec.ts`.
+
 ## [v2.3.2] — 2026-12-05
 
 ### Fixed — Formateador Markdown (`formatDocumentMarkdown`): pasos `## 1.` en §4 y pipes inline en prosa

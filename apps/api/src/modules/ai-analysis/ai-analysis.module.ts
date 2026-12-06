@@ -11,6 +11,8 @@ import { CheckpointerService } from "./checkpoint/checkpointer.service.js";
 import { NodeCacheService } from "./checkpoint/node-cache.service.js";
 import { ThreadRunLockService } from "./checkpoint/thread-run-lock.service.js";
 import { EstimationModule } from "./estimation/estimation.module.js";
+import { EstimationRatesResearchController } from "./estimation/estimation-rates-research.controller.js";
+import { EstimationRatesResearchService } from "./estimation/estimation-rates-research.service.js";
 import { MddManualAuditService } from "./mdd/mdd-manual-audit.service.js";
 import { MddJobEventsService } from "./mdd/mdd-job-events.service.js";
 import { MddQueueService } from "./mdd/mdd-queue.service.js";
@@ -39,8 +41,9 @@ import { MddCoherenceModule } from "../engine/mdd-coherence/mdd-coherence.module
     UiMcpModule,
     EstimationModule,
   ],
-  controllers: [AiAnalysisController, MddEvalController],
+  controllers: [AiAnalysisController, MddEvalController, EstimationRatesResearchController],
   providers: [
+    EstimationRatesResearchService,
     NodeCacheService,
     CheckpointerService,
     ThreadRunLockService,

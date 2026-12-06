@@ -4,6 +4,7 @@ import { SYSTEM_CONFIG_SECRET_MASK, type SystemConfigCategory, type SystemConfig
 import { UnderlineTabs, type UnderlineTabItem } from "./ui/UnderlineTabs";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input } from "./ui";
 import { ListRowIconButton } from "./ListRowIconButton";
+import { EstimationRatesCard } from "./EstimationRatesCard";
 import { api } from "@/utils/apiClient";
 import { cn } from "@/lib/utils";
 
@@ -495,6 +496,8 @@ export function SystemConfigCard() {
           </CardContent>
         </Card>
       ) : null}
+
+      {activeCategoryData?.id === "cost" ? <EstimationRatesCard /> : null}
     </div>
   );
 }

@@ -11,8 +11,10 @@ export const HOURS_PER_ENTITY = 12;
 export const HOURS_PER_SCREEN = 16;
 /** Horas por endpoint fuera del conteo estándar. */
 export const HOURS_PER_ENDPOINT = 4;
-/** Tarifa única aplicada a las horas totales del estimador Workshop (MXN/h). */
-export const RATE_MXN_PER_HOUR = 1050;
+/** Tarifa única de respaldo (MXN/h) cuando no hay reparto de roles; referencia blended agencia 2026. */
+export const RATE_MXN_PER_HOUR = 680;
+/** Horas laborales estándar por mes (usado para convertir salario mensual ↔ tarifa por hora). */
+export const STANDARD_HOURS_PER_MONTH = 160;
 /** Buffer de incertidumbre si el semáforo no es VERDE. */
 export const BUFFER_FACTOR_WHEN_NOT_VERDE = 1.25;
 
@@ -42,20 +44,58 @@ export const KNOWN_METADATA_TAGS = [
 
 export type KnownMetadataTag = (typeof KNOWN_METADATA_TAGS)[number];
 
+/** Roles de entrega reconocidos por el estimador de coste y staffing. */
+export const DELIVERY_ROLE_KEYS = [
+  "architect",
+  "techLead",
+  "pm",
+  "security",
+  "back",
+  "front",
+  "ux",
+  "qa",
+  "devops",
+] as const;
+
+export type DeliveryRoleKey = (typeof DELIVERY_ROLE_KEYS)[number];
+
 /**
- * Tarifas hora por rol (referencia mercado / desglose; el total del estimador principal usa {@link RATE_MXN_PER_HOUR}).
+ * Nómina interna / costo salarial bruto de mercado por hora (MXN/h, base 160h/mes, México 2026).
+ * Usada para calcular `totalMxn` (nómina interna ponderada por rol).
  */
-export const RATES_MXN_PER_ROLE: Readonly<Record<string, number>> = {
-  architect: 1500,
-  techLead: 1400,
-  pm: 920,
-  security: 1280,
-  back: 950,
-  front: 850,
-  ux: 780,
-  qa: 680,
-  devops: 1120,
+export const DEFAULT_PAYROLL_RATES_MXN_PER_ROLE: Readonly<Record<DeliveryRoleKey, number>> = {
+  architect: 555,
+  techLead: 453,
+  pm: 344,
+  security: 469,
+  back: 306,
+  front: 306,
+  ux: 280,
+  qa: 240,
+  devops: 420,
 };
+
+/**
+ * Tarifa de agencia / consultora por hora (MXN/h, México 2026, ~+90% vs. nómina bruta).
+ * Usada para calcular `referenceSaleMxn` (precio de mercado / agencia ponderado por rol).
+ */
+export const DEFAULT_AGENCY_RATES_MXN_PER_ROLE: Readonly<Record<DeliveryRoleKey, number>> = {
+  architect: 1055,
+  techLead: 875,
+  pm: 672,
+  security: 906,
+  back: 600,
+  front: 600,
+  ux: 540,
+  qa: 465,
+  devops: 810,
+};
+
+/**
+ * Alias de compatibilidad: tarifas hora de nómina interna por rol (MXN/h).
+ * Para tarifa de venta/agencia por rol ver {@link DEFAULT_AGENCY_RATES_MXN_PER_ROLE}.
+ */
+export const RATES_MXN_PER_ROLE: Readonly<Record<string, number>> = DEFAULT_PAYROLL_RATES_MXN_PER_ROLE;
 
 export interface CostEstimationInput {
   entityCount: number;
@@ -64,13 +104,17 @@ export interface CostEstimationInput {
   metadataTags: string[];
   infraFixedHours: number;
   status: Status;
+  /** Override opcional de nómina interna (MXN/h por rol). */
+  payrollRates?: Readonly<Record<string, number>>;
+  /** Override opcional de tarifa agencia/mercado (MXN/h por rol). */
+  agencyRates?: Readonly<Record<string, number>>;
 }
 
 export interface CostEstimationResult {
   totalHours: number;
-  /** Nómina interna ponderada (Σ horas rol × tarifa rol), post-buffer si aplica. */
+  /** Nómina interna ponderada (Σ horas rol × tarifa nómina rol), post-buffer si aplica. */
   totalMxn: number;
-  /** Referencia venta simplificada: horas × {@link RATE_MXN_PER_HOUR} (misma base que “precio mercado” del Workshop). */
+  /** Referencia venta / agencia ponderada por rol (Σ horas rol × tarifa agencia rol). */
   referenceSaleMxn: number;
   teamStructure: TeamStructure;
   /** Horas asignadas por rol (suma ≈ totalHours). */
@@ -102,6 +146,8 @@ export function computeCostEstimation(input: CostEstimationInput): CostEstimatio
     metadataTags,
     infraFixedHours,
     status,
+    payrollRates,
+    agencyRates,
   } = input;
 
   const baseHours =
@@ -126,7 +172,6 @@ export function computeCostEstimation(input: CostEstimationInput): CostEstimatio
     totalHours *= BUFFER_FACTOR_WHEN_NOT_VERDE;
   }
 
-  const referenceSaleMxn = Math.round(totalHours * RATE_MXN_PER_HOUR * 100) / 100;
   const teamStructure = getDefaultTeamStructure(
     entityCount,
     screenCount,
@@ -134,8 +179,19 @@ export function computeCostEstimation(input: CostEstimationInput): CostEstimatio
     metadataTags,
   );
   const rolesHours = allocateDeliveryRoleHours(totalHours, teamStructure);
-  const payrollRaw = payrollMxnFromRoleHours(rolesHours, RATES_MXN_PER_ROLE);
+  const effectivePayrollRates = payrollRates
+    ? { ...DEFAULT_PAYROLL_RATES_MXN_PER_ROLE, ...payrollRates }
+    : DEFAULT_PAYROLL_RATES_MXN_PER_ROLE;
+  const effectiveAgencyRates = agencyRates
+    ? { ...DEFAULT_AGENCY_RATES_MXN_PER_ROLE, ...agencyRates }
+    : DEFAULT_AGENCY_RATES_MXN_PER_ROLE;
+  const payrollRaw = payrollMxnFromRoleHours(rolesHours, effectivePayrollRates);
+  const agencyRaw =
+    Object.keys(rolesHours).length > 0
+      ? payrollMxnFromRoleHours(rolesHours, effectiveAgencyRates)
+      : totalHours * RATE_MXN_PER_HOUR;
   const totalMxn = Math.round(payrollRaw * 100) / 100;
+  const referenceSaleMxn = Math.round(agencyRaw * 100) / 100;
 
   return {
     totalHours: Math.round(totalHours * 100) / 100,

@@ -25,6 +25,7 @@ export * from "./stage-deliverable-snapshot.js";
 export * from "./mdd-dependent-deliverables.js";
 export * from "./session.js";
 export * from "./estimation.js";
+export * from "./estimation-rates.js";
 export * from "./mdd.js";
 export * from "./mdd-pipeline-limits.js";
 export * from "./markdown-repair.js";
