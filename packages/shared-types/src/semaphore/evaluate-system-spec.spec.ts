@@ -245,4 +245,53 @@ describe("evaluateSystemSpecSemaphore", () => {
     assert.equal(verdict.deliverablesGate.allowed, true);
     assert.notEqual(verdict.status, "green");
   });
+
+  it("bloquea el semáforo cuando distribution.enabled=true tiene una violación de estratificación", () => {
+    const base = buildCompleteSystemSpec();
+    const broken = systemSpecGraphSchema.parse({
+      ...base,
+      distribution: {
+        enabled: true,
+        defaultEdition: "oss-core",
+        editions: [
+          { id: "oss-core", name: "Core", license: "Apache-2.0", extends: [] },
+          { id: "commercial", name: "Commercial", license: "Proprietary", extends: ["oss-core"] },
+        ],
+        extensionPoints: [],
+      },
+      entities: [
+        {
+          name: "Customer",
+          primaryKey: "id",
+          edition: "oss-core",
+          fields: [
+            { name: "id", type: "UUID", required: true, constraints: [{ type: "unique" }] },
+            {
+              name: "plan_id",
+              type: "UUID",
+              required: false,
+              edition: "oss-core",
+              constraints: [{ type: "foreign_key", reference: { entity: "CommercialPlan", field: "id" } }],
+            },
+          ],
+        },
+        {
+          name: "CommercialPlan",
+          primaryKey: "id",
+          edition: "commercial",
+          fields: [{ name: "id", type: "UUID", required: true, edition: "commercial", constraints: [{ type: "unique" }] }],
+        },
+      ],
+      endpoints: [
+        { path: "/api/customers", method: "GET", authRequired: false, targetEntity: "Customer", edition: "oss-core" },
+      ],
+      screens: [],
+      invariants: [],
+      security: { authStrategy: "JWT Bearer", rbacMatrix: [] },
+    });
+
+    const verdict = evaluateSystemSpecSemaphore(broken);
+    assert.equal(verdict.deliverablesGate.allowed, false);
+    assert.notEqual(verdict.status, "green");
+  });
 });

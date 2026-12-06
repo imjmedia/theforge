@@ -1,4 +1,5 @@
 import type { OpenApiJsonSchema, PagEntity } from "../../project-architecture-graph.js";
+import type { SystemSpecProjectionMeta } from "../distribution.js";
 import type { SystemSpecGraph } from "../system-spec-graph.schema.js";
 import { compileDataContract, resolveOrmAdapter } from "./compile-data-contract.js";
 import { compileSystemSpecToMermaidEr } from "./compile-mermaid-er.js";
@@ -128,7 +129,115 @@ function compileSuggestedFolderStructure(spec: SystemSpecGraph): string[] {
   ];
 }
 
-export function compileSystemSpecToSpecMd(spec: SystemSpecGraph): string {
+function compileDistributionSection(
+  spec: SystemSpecGraph,
+  headingLevel: "##" | "###",
+  projection?: SystemSpecProjectionMeta,
+): string[] {
+  const dist = spec.distribution;
+  if (!dist || !dist.enabled) return [];
+
+  const sub = headingLevel === "##" ? "###" : "####";
+  const lines: string[] = [
+    "",
+    `${headingLevel} ${headingLevel === "##" ? "Distribución y Frontera de Extensión" : "Frontera de Distribución y Puntos de Extensión"}`,
+    "",
+  ];
+
+  if (projection) {
+    lines.push(
+      `- **Edición compilada:** \`${sanitizeCell(projection.edition.id)}\` (${sanitizeCell(projection.edition.name)})`,
+      `- **Licencia:** \`${sanitizeCell(projection.edition.license)}\``,
+      `- **Modo de compilación:** \`${projection.effectiveMode}\``,
+    );
+    if (projection.edition.repoHint) {
+      lines.push(`- **Repositorio sugerido:** \`${sanitizeCell(projection.edition.repoHint)}\``);
+    }
+    if (projection.includedEditions.length > 1) {
+      lines.push(`- **Ediciones incluidas:** ${projection.includedEditions.map((e) => `\`${sanitizeCell(e)}\``).join(", ")}`);
+    }
+  } else {
+    lines.push(
+      `- **Edición por defecto (núcleo base):** \`${sanitizeCell(dist.defaultEdition)}\``,
+      "",
+      `${sub} Ediciones declaradas`,
+      "",
+      "| Edición | Nombre | Licencia | Extiende | Repositorio |",
+      "|:--------|:-------|:---------|:---------|:------------|",
+    );
+    for (const ed of dist.editions) {
+      lines.push(
+        `| \`${sanitizeCell(ed.id)}\` | ${sanitizeCell(ed.name)} | \`${sanitizeCell(ed.license)}\` | ${sanitizeCell(ed.extends.join(", ") || "—")} | ${sanitizeCell(ed.repoHint || "—")} |`,
+      );
+    }
+  }
+
+  if (dist.extensionPoints.length > 0) {
+    const showAllowed = !projection || dist.extensionPoints.some((xp) => xp.allowedEditions.length > 0);
+    lines.push("", `${sub} Puntos de extensión declarados`, "");
+    if (showAllowed) {
+      lines.push(
+        "| ID | Nombre | Módulo anfitrión | Tipo | Contrato | Ediciones |",
+        "|:---|:-------|:-----------------|:-----|:---------|:----------|",
+      );
+      for (const xp of dist.extensionPoints) {
+        lines.push(
+          `| \`${sanitizeCell(xp.id)}\` | ${sanitizeCell(xp.name)} | \`${sanitizeCell(xp.hostService)}\` | \`${xp.kind}\` | ${sanitizeCell(xp.contract)} | ${sanitizeCell(xp.allowedEditions.join(", ") || "—")} |`,
+        );
+      }
+    } else {
+      lines.push(
+        "| ID | Nombre | Módulo anfitrión | Tipo | Contrato |",
+        "|:---|:-------|:-----------------|:-----|:---------|",
+      );
+      for (const xp of dist.extensionPoints) {
+        lines.push(
+          `| \`${sanitizeCell(xp.id)}\` | ${sanitizeCell(xp.name)} | \`${sanitizeCell(xp.hostService)}\` | \`${xp.kind}\` | ${sanitizeCell(xp.contract)} |`,
+        );
+      }
+    }
+  }
+
+  if (projection?.deltaExtensions) {
+    const { entityFieldExtensions, baseContractsReferenced } = projection.deltaExtensions;
+    if (entityFieldExtensions.length > 0) {
+      lines.push(
+        "",
+        `${sub} Extensiones sobre entidades base (delta)`,
+        "",
+        "| Entidad base | Edición base | Campos añadidos |",
+        "|:-------------|:-------------|:----------------|",
+      );
+      for (const ext of entityFieldExtensions) {
+        const fieldsList = ext.addedFields.map((f) => `\`${sanitizeCell(f.name)}: ${sanitizeCell(f.type)}\``).join(", ");
+        lines.push(`| \`${sanitizeCell(ext.entityName)}\` | \`${sanitizeCell(ext.baseEdition)}\` | ${fieldsList} |`);
+      }
+    }
+    const hasBaseRefs =
+      baseContractsReferenced.entities.length > 0 ||
+      baseContractsReferenced.services.length > 0 ||
+      baseContractsReferenced.extensionPoints.length > 0;
+    if (hasBaseRefs) {
+      lines.push("", `${sub} Contratos heredados del paquete base`, "");
+      if (baseContractsReferenced.entities.length > 0) {
+        lines.push(`- **Entidades base referenciadas:** ${baseContractsReferenced.entities.map((e) => `\`${sanitizeCell(e)}\``).join(", ")}`);
+      }
+      if (baseContractsReferenced.services.length > 0) {
+        lines.push(`- **Servicios base referenciados:** ${baseContractsReferenced.services.map((s) => `\`${sanitizeCell(s)}\``).join(", ")}`);
+      }
+      if (baseContractsReferenced.extensionPoints.length > 0) {
+        lines.push(`- **Puntos de extensión implementados:** ${baseContractsReferenced.extensionPoints.map((x) => `\`${sanitizeCell(x)}\``).join(", ")}`);
+      }
+    }
+  }
+
+  return lines;
+}
+
+export function compileSystemSpecToSpecMd(
+  spec: SystemSpecGraph,
+  opts?: { projection?: SystemSpecProjectionMeta },
+): string {
   const adapter = resolveOrmAdapter(spec.stack?.orm);
   const lines: string[] = [
     `# ${spec.projectName} — SPEC.md`,
@@ -204,6 +313,8 @@ export function compileSystemSpecToSpecMd(spec: SystemSpecGraph): string {
     }
     lines.push(...compileSuggestedFolderStructure(spec));
   }
+
+  lines.push(...compileDistributionSection(spec, "##", opts?.projection));
 
   if (spec.entities.length > 0) {
     lines.push("", "## Glosario de Dominio", "");
@@ -323,7 +434,10 @@ export function compileSystemSpecToSpecMd(spec: SystemSpecGraph): string {
 /**
  * Compila el Master Design Document (MDD) canónico de 7 secciones desde `SystemSpecGraph`.
  */
-export function compileSystemSpecToMdd7Sections(spec: SystemSpecGraph): string {
+export function compileSystemSpecToMdd7Sections(
+  spec: SystemSpecGraph,
+  opts?: { projection?: SystemSpecProjectionMeta },
+): string {
   const dataContract = compileDataContract(spec);
   const mermaidEr = compileSystemSpecToMermaidEr(spec).trimEnd();
   const fenceLang = dataContract.orm === "prisma" ? "prisma" : "sql";
@@ -404,6 +518,8 @@ export function compileSystemSpecToMdd7Sections(spec: SystemSpecGraph): string {
       );
     }
   }
+
+  lines.push(...compileDistributionSection(spec, "###", opts?.projection));
 
   const mddParts = partitionAdrsAndEvents(spec);
   if (mddParts.adrs.length > 0) {

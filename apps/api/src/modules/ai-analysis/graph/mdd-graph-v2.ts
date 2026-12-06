@@ -25,7 +25,7 @@ import {
   resolveMddV2ClarifierBudgetMs,
 } from "../utils/mdd-llm-timeout.util.js";
 import { normalizeSystemSpecDraft } from "../utils/system-spec-normalize.util.js";
-import { zodToCompactJsonSchema } from "../utils/zod-json-schema.util.js";
+import { zodToCompactJsonSchema, type CompactJsonSchema } from "../utils/zod-json-schema.util.js";
 
 function loadV2Prompt(filename: string, fallback: string): string {
   const candidates = [
@@ -114,16 +114,55 @@ export const SYSTEM_SPEC_MINIMAL_EXAMPLE = {
   security: { rbacMatrix: [{ role: "admin", resource: "Customer", actions: ["manage"] }] },
 };
 
+const MULTI_EDITION_INTENT_RE =
+  /\b(open[\s-]?core|oss[\s-]?core|edici[oó]n\s+(gratuita|comercial|enterprise|community)|free\s+vs\.?\s+comercial|freemium\s+con\s+(repos?|licencias?|m[oó]dulos?\s+separad)|separar\s+(el\s+)?n[uú]cleo\s+(gratuito|open[\s-]?source)|compilaci[oó]n\s+por\s+ediciones|product\s+line\s+engineering)\b/i;
+
+/** Detecta si el brief solicita explícitamente separación por ediciones (Open Core / multi-edición). */
+export function detectMultiEditionIntent(text: string): boolean {
+  return MULTI_EDITION_INTENT_RE.test(text);
+}
+
+function stripDistributionFromJsonSchema(node: CompactJsonSchema): CompactJsonSchema {
+  const out: CompactJsonSchema = { ...node };
+  if (out.properties) {
+    const nextProps: Record<string, CompactJsonSchema> = {};
+    for (const [key, val] of Object.entries(out.properties)) {
+      if (key === "distribution" || key === "edition") continue;
+      nextProps[key] = stripDistributionFromJsonSchema(val);
+    }
+    out.properties = nextProps;
+  }
+  if (out.required) {
+    out.required = out.required.filter((k) => k !== "distribution" && k !== "edition");
+    if (out.required.length === 0) delete out.required;
+  }
+  if (out.items) out.items = stripDistributionFromJsonSchema(out.items);
+  if (out.additionalProperties) out.additionalProperties = stripDistributionFromJsonSchema(out.additionalProperties);
+  if (out.anyOf) out.anyOf = out.anyOf.map(stripDistributionFromJsonSchema);
+  return out;
+}
+
+const DISTRIBUTION_ARCHITECT_RULES = [
+  "## Reglas de Distribución Multi-Edición (ACTIVO)",
+  "- Declara `distribution` con `enabled: true`, `defaultEdition` (edición base en kebab-case, ej. `oss-core`), `editions[]` (`id`, `name`, `license`, `extends[]`) y `extensionPoints[]` (puertos en módulos base donde se conectan las ediciones superiores).",
+  "- Etiqueta `edition` en los nodos/campos que NO pertenecen a `defaultEdition` (módulos, entidades, campos parciales, endpoints, pantallas, invariantes, reglas RBAC, paquetes, envVars, servicios infra, ADRs, actores).",
+  "- Estratificación estricta: ningún nodo de una edición base puede depender (FK, targetEntity, rolesAllowed, service.dependencies, screen/invariant entities) de un nodo exclusivo de una edición superior. Invierte esas dependencias declarando un `extensionPoint`.",
+].join("\n");
+
 /**
  * Bloque de prompt con el JSON Schema de `systemSpecGraphSchema` (campos requeridos y enums) y un ejemplo mínimo.
- * El prompt del arquitecto habla de «el esquema provisto»: sin este bloque el modelo inventa la forma del grafo.
+ * Cuando `includeDistribution` es `false` (default), se omiten `distribution` y `edition` del esquema
+ * para mantener 0 tokens extra en proyectos de edición única.
  */
-export function buildSystemSpecSchemaPrompt(): string {
-  const schema = JSON.stringify(zodToCompactJsonSchema(systemSpecGraphSchema));
+export function buildSystemSpecSchemaPrompt(opts?: { includeDistribution?: boolean }): string {
+  const rawSchema = zodToCompactJsonSchema(systemSpecGraphSchema);
+  const compactSchema = opts?.includeDistribution ? rawSchema : stripDistributionFromJsonSchema(rawSchema);
+  const schema = JSON.stringify(compactSchema);
   return [
     "## Esquema JSON requerido (SystemSpecGraph)",
     "Tu respuesta debe ser UN objeto JSON que cumpla este JSON Schema. Los campos que no están en `required` pueden omitirse.",
     "Reglas de forma: `constraints` es un array de OBJETOS `{type: required|unique|index|default|foreign_key, value?, reference?}` (nunca strings como \"PK\"; la clave primaria va en `entity.primaryKey`); todos los campos de `stack` son STRINGS (p. ej. \"PostgreSQL 16\", nunca objetos).",
+    ...(opts?.includeDistribution ? ["", DISTRIBUTION_ARCHITECT_RULES] : []),
     "```json",
     schema,
     "```",
@@ -370,7 +409,11 @@ export function createArchitectExtractJson(projectName?: string): (text: string)
  * Mensajes de reparación del arquitecto: SOLO el prompt de sistema, el esquema, los errores y el JSON previo
  * (sin reenviar el brief completo, que ya quedó plasmado en el JSON previo).
  */
-export function buildArchitectRepairMessages(previous: string, errors: string[]): [SystemMessage, HumanMessage] {
+export function buildArchitectRepairMessages(
+  previous: string,
+  errors: string[],
+  includeDistribution = false,
+): [SystemMessage, HumanMessage] {
   const prev =
     previous.length > REPAIR_PREVIOUS_JSON_MAX_CHARS
       ? `${previous.slice(0, REPAIR_PREVIOUS_JSON_MAX_CHARS)}${REPAIR_TRUNCATION_MARKER}`
@@ -378,7 +421,7 @@ export function buildArchitectRepairMessages(previous: string, errors: string[])
   return [
     new SystemMessage(ARCHITECT_STRUCTURED_V2_PROMPT),
     new HumanMessage(
-      `${buildSystemSpecSchemaPrompt()}\n\n## Errores a corregir\nTu respuesta anterior no cumple el esquema. Corrige exactamente estos errores y devuelve el grafo COMPLETO, solo JSON:\n${errors.join("\n")}\n\n## JSON previo\n${prev}`,
+      `${buildSystemSpecSchemaPrompt({ includeDistribution })}\n\n## Errores a corregir\nTu respuesta anterior no cumple el esquema. Corrige exactamente estos errores y devuelve el grafo COMPLETO, solo JSON:\n${errors.join("\n")}\n\n## JSON previo\n${prev}`,
     ),
   ];
 }
@@ -429,10 +472,14 @@ export function createMddGraphV2(options: MddGraphV2Options) {
   const architectStructured = async (state: MddV2State): Promise<Partial<MddV2State>> => {
     start("architect_structured");
     const startedAt = clock();
+    const briefText = briefOf(state);
+    const includeDistribution =
+      state.systemSpecGraph?.distribution?.enabled === true ||
+      detectMultiEditionIntent(`${briefText}\n${state.clarifiedScope ?? ""}`);
     const baseMessages = [
       new SystemMessage(ARCHITECT_STRUCTURED_V2_PROMPT),
       new HumanMessage(
-        `${briefOf(state)}\n\n## Alcance clarificado\n${state.clarifiedScope ?? ""}\n\n${buildSystemSpecSchemaPrompt()}`,
+        `${briefText}\n\n## Alcance clarificado\n${state.clarifiedScope ?? ""}\n\n${buildSystemSpecSchemaPrompt({ includeDistribution })}`,
       ),
     ];
     // El primer intento (con su reparación de esquema) no puede consumir todo el nodo: reserva la mitad para la
@@ -444,7 +491,8 @@ export function createMddGraphV2(options: MddGraphV2Options) {
       llm: architectLlm,
       messages: baseMessages,
       extractJson,
-      buildRepairMessages: ({ previousText, issues }) => buildArchitectRepairMessages(previousText, issues),
+      buildRepairMessages: ({ previousText, issues }) =>
+        buildArchitectRepairMessages(previousText, issues, includeDistribution),
       schema: specSchema,
       tag: "ArchitectStructuredV2",
       repairAttempts: 1,
@@ -472,9 +520,11 @@ export function createMddGraphV2(options: MddGraphV2Options) {
             "El grafo falló la validación de integridad referencial:",
             ...validation.errors.map((e) => `- ${e}`),
           ],
+          includeDistribution,
         ),
         extractJson,
-        buildRepairMessages: ({ previousText, issues }) => buildArchitectRepairMessages(previousText, issues),
+        buildRepairMessages: ({ previousText, issues }) =>
+          buildArchitectRepairMessages(previousText, issues, includeDistribution),
         schema: specSchema,
         tag: "ArchitectStructuredV2Retry",
         repairAttempts: 1,

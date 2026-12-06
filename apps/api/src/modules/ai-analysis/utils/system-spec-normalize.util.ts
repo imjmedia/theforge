@@ -11,7 +11,109 @@
  * `{type:"unique"}` + `field.required=true` + `entity.primaryKey` (si faltaba).
  */
 
-import { INFRA_IMAGE_REGEX } from "@theforge/shared-types";
+import { EDITION_ID_REGEX, INFRA_IMAGE_REGEX } from "@theforge/shared-types";
+
+const EDITION_ALIAS_KEYS = ["tier", "plan", "licenseTier", "distributionEdition"] as const;
+
+/** Normaliza un identificador de edición emitido por el LLM hacia kebab-case válido (`EDITION_ID_REGEX`). */
+export function normalizeEditionSlug(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const slug = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[_\s]+/g, "-")
+    .replace(/[^a-z0-9-]+/g, "")
+    .replace(/-{2,}/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  return EDITION_ID_REGEX.test(slug) ? slug : undefined;
+}
+
+function normalizeNodeEdition(
+  node: unknown,
+  pathLabel: string,
+  hasActiveDistribution: boolean,
+  onDiscard?: (info: NormalizeDiscard) => void,
+): void {
+  if (!isRecord(node)) return;
+  let rawEdition: unknown = node.edition;
+  let sourceKey = "edition";
+  for (const alias of EDITION_ALIAS_KEYS) {
+    if (alias in node) {
+      if (rawEdition === undefined) {
+        rawEdition = node[alias];
+        sourceKey = alias;
+      }
+      delete node[alias];
+    }
+  }
+  if (rawEdition === undefined) return;
+  if (!hasActiveDistribution) {
+    delete node.edition;
+    onDiscard?.({
+      entity: pathLabel,
+      field: sourceKey,
+      raw: String(rawEdition),
+      reason: "etiqueta de edición descartada porque distribution no está habilitada",
+    });
+    return;
+  }
+  const slug = normalizeEditionSlug(rawEdition);
+  if (!slug) {
+    delete node.edition;
+    onDiscard?.({
+      entity: pathLabel,
+      field: sourceKey,
+      raw: String(rawEdition),
+      reason: "slug de edición inválido descartado",
+    });
+    return;
+  }
+  node.edition = slug;
+}
+
+function normalizeDistributionDraft(
+  draft: Record<string, unknown>,
+  onDiscard?: (info: NormalizeDiscard) => void,
+): boolean {
+  const dist = draft.distribution;
+  if (!isRecord(dist)) return false;
+  if (typeof dist.defaultEdition === "string") {
+    const slug = normalizeEditionSlug(dist.defaultEdition);
+    if (slug) dist.defaultEdition = slug;
+  }
+  if (Array.isArray(dist.editions)) {
+    for (const ed of dist.editions) {
+      if (!isRecord(ed)) continue;
+      if (typeof ed.id === "string") {
+        const slug = normalizeEditionSlug(ed.id);
+        if (slug) ed.id = slug;
+      }
+      if (Array.isArray(ed.extends)) {
+        ed.extends = ed.extends.map(normalizeEditionSlug).filter((s): s is string => !!s);
+      }
+    }
+  }
+  if (Array.isArray(dist.extensionPoints)) {
+    for (const xp of dist.extensionPoints) {
+      if (!isRecord(xp)) continue;
+      if (Array.isArray(xp.allowedEditions)) {
+        xp.allowedEditions = xp.allowedEditions.map(normalizeEditionSlug).filter((s): s is string => !!s);
+      }
+    }
+  }
+  const enabled = dist.enabled === true;
+  if (!enabled && dist.enabled !== false && Array.isArray(dist.editions) && dist.editions.length > 0) {
+    // Si el LLM creó distribution con ediciones pero omitió `enabled`, conservar false explícito del esquema
+    onDiscard?.({
+      entity: "distribution",
+      field: "enabled",
+      raw: String(dist.enabled),
+      reason: "distribution.enabled no era true; las etiquetas de nodos se descartan hasta habilitarlo",
+    });
+  }
+  return enabled;
+}
 
 /** Claves de `stack` cuyo valor debe ser string. */
 const STACK_STRING_KEYS = ["runtime", "backendFramework", "frontendFramework", "database", "orm", "cache", "queue"] as const;
@@ -306,5 +408,34 @@ export function normalizeSystemSpecDraft(raw: unknown, options: NormalizeSystemS
   }
 
   if (Array.isArray(draft.entities)) for (const entity of draft.entities) normalizeEntity(entity, options.onDiscard);
+
+  const hasActiveDist = normalizeDistributionDraft(draft, options.onDiscard);
+  const normalizeList = (list: unknown, prefix: string) => {
+    if (!Array.isArray(list)) return;
+    list.forEach((item, i) => normalizeNodeEdition(item, `${prefix}[${i}]`, hasActiveDist, options.onDiscard));
+  };
+  normalizeList(draft.entities, "entities");
+  if (Array.isArray(draft.entities)) {
+    draft.entities.forEach((ent, ei) => {
+      if (isRecord(ent) && Array.isArray(ent.fields)) {
+        ent.fields.forEach((f, fi) =>
+          normalizeNodeEdition(f, `entities[${ei}].fields[${fi}]`, hasActiveDist, options.onDiscard),
+        );
+      }
+    });
+  }
+  normalizeList(draft.endpoints, "endpoints");
+  normalizeList(draft.services, "services");
+  normalizeList(draft.screens, "screens");
+  normalizeList(draft.invariants, "invariants");
+  normalizeList(draft.adrs, "adrs");
+  if (isRecord(draft.security)) normalizeList(draft.security.rbacMatrix, "security.rbacMatrix");
+  if (isRecord(draft.infra)) {
+    normalizeList(draft.infra.envVars, "infra.envVars");
+    normalizeList(draft.infra.services, "infra.services");
+  }
+  if (isRecord(draft.stack)) normalizeList(draft.stack.packages, "stack.packages");
+  if (isRecord(draft.scope)) normalizeList(draft.scope.actors, "scope.actors");
+
   return draft;
 }

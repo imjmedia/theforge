@@ -9,10 +9,14 @@ import {
   specEngineMigrationPreviewSchema,
   specEngineMigrationStatusSchema,
   type BulkSpecEngineMigrationResult,
+  type CompilationMode,
+  type DistributionNodesSummary,
+  type NodeEditionPatch,
   type SpecEngineMigrationMode,
   type SpecEngineMigrationPreview,
   type SpecEngineMigrationStatus,
   type StartBulkSpecEngineMigrationBody,
+  type SystemSpecDistribution,
 } from "@theforge/shared-types";
 import { API_BASE, apiFetch } from "./apiClient";
 import { isMigrationTerminalStatus } from "./specEngineMigration";
@@ -48,6 +52,22 @@ export interface StartMigrationResult {
   alreadyActive: boolean;
 }
 
+export interface CompiledDistributionEditionInfo {
+  id: string;
+  name: string;
+  license: string;
+  extends: string[];
+  repoHint?: string;
+}
+
+export interface CompiledDistributionMetadata {
+  enabled: boolean;
+  defaultEdition: string | null;
+  availableEditions: CompiledDistributionEditionInfo[];
+  activeEdition: string | null;
+  activeMode: CompilationMode;
+}
+
 /** Documentos compilados del motor V2 (`GET /projects/:id/spec-engine/compiled`). */
 export interface CompiledSpecResponse {
   engine: "V2";
@@ -58,6 +78,22 @@ export interface CompiledSpecResponse {
   infra: { envExample: string | null; dockerCompose: string | null };
   specMd: string | null;
   mddMd: string | null;
+  distribution?: CompiledDistributionMetadata;
+}
+
+/** Respuesta de `GET/PATCH /projects/:id/spec-engine/distribution`. */
+export interface SpecDistributionResponse {
+  enabled: boolean;
+  distribution: SystemSpecDistribution | null;
+  nodesSummary: DistributionNodesSummary;
+  validation: {
+    ok: boolean;
+    errors: string[];
+    warnings: string[];
+  };
+  stageId: string;
+  stageUpdatedAt: string;
+  hash?: string;
 }
 
 /** Extrae un mensaje legible del cuerpo de error de Nest (`message` string o lista). */
@@ -276,13 +312,57 @@ export function followMigrationStatus(
 }
 
 /** Documentos compilados V2. 404 / 422 (`NOT_V2`, `NO_SYSTEM_SPEC_GRAPH`) → `SpecEngineApiError`. */
-export async function fetchCompiledSpec(projectId: string, signal?: AbortSignal): Promise<CompiledSpecResponse> {
+export async function fetchCompiledSpec(
+  projectId: string,
+  signal?: AbortSignal,
+  opts?: { edition?: string | null; mode?: CompilationMode },
+): Promise<CompiledSpecResponse> {
+  const params = new URLSearchParams();
+  if (opts?.edition?.trim()) params.set("edition", opts.edition.trim());
+  if (opts?.mode && opts?.edition?.trim()) params.set("mode", opts.mode);
+  const qs = params.toString() ? `?${params.toString()}` : "";
   const body = await request(
-    `/projects/${projectId}/spec-engine/compiled`,
+    `/projects/${projectId}/spec-engine/compiled${qs}`,
     { signal },
     "No se pudieron cargar los documentos compilados",
   );
   return mapCompiledResponse(body);
+}
+
+/** Lee configuración de distribución multi-edición y resumen de nodos del grafo V2. */
+export async function fetchSpecDistribution(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<SpecDistributionResponse> {
+  const body = await request(
+    `/projects/${projectId}/spec-engine/distribution`,
+    { signal },
+    "No se pudo cargar la configuración de ediciones",
+  );
+  return body as unknown as SpecDistributionResponse;
+}
+
+/** Actualiza configuración de distribución y/o etiquetas `edition` de nodos (CAS + recompilación 0 LLM). */
+export async function patchSpecDistribution(
+  projectId: string,
+  payload: {
+    expectedUpdatedAt?: string;
+    distribution?: SystemSpecDistribution | null;
+    nodeEditions?: NodeEditionPatch;
+  },
+  signal?: AbortSignal,
+): Promise<SpecDistributionResponse> {
+  const body = await request(
+    `/projects/${projectId}/spec-engine/distribution`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal,
+    },
+    "No se pudo guardar la configuración de ediciones",
+  );
+  return body as unknown as SpecDistributionResponse;
 }
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
@@ -291,7 +371,20 @@ const str = (v: unknown): string | null => (typeof v === "string" && v.length > 
 export function mapCompiledResponse(body: Record<string, unknown>): CompiledSpecResponse {
   const dc = body.dataContract as { fileName?: unknown; content?: unknown } | null | undefined;
   const infra = (body.infra ?? {}) as { envExample?: unknown; dockerCompose?: unknown };
+  const rawDist = body.distribution as Record<string, unknown> | undefined;
   const dataContent = str(dc?.content);
+  const distribution: CompiledDistributionMetadata | undefined =
+    rawDist && typeof rawDist === "object"
+      ? {
+          enabled: rawDist.enabled === true,
+          defaultEdition: str(rawDist.defaultEdition),
+          availableEditions: Array.isArray(rawDist.availableEditions)
+            ? (rawDist.availableEditions as CompiledDistributionEditionInfo[])
+            : [],
+          activeEdition: str(rawDist.activeEdition),
+          activeMode: rawDist.activeMode === "delta" ? "delta" : "cumulative",
+        }
+      : undefined;
   return {
     engine: "V2",
     hash: typeof body.hash === "string" ? body.hash : "",
@@ -304,5 +397,6 @@ export function mapCompiledResponse(body: Record<string, unknown>): CompiledSpec
     infra: { envExample: str(infra.envExample), dockerCompose: str(infra.dockerCompose) },
     specMd: str(body.specMd),
     mddMd: str(body.mddMd),
+    ...(distribution ? { distribution } : {}),
   };
 }

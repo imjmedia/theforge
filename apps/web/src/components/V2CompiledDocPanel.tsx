@@ -4,9 +4,11 @@
  * muestra pestañas internas por archivo con copiar/descargar y estados de carga/error/vacío.
  */
 import { useEffect, useMemo, useState } from "react";
-import { Check, Copy, Download, FileCode, Loader2, Lock, RefreshCw } from "lucide-react";
+import { Check, Copy, Download, FileCode, Layers, Loader2, Lock, RefreshCw } from "lucide-react";
+import type { CompilationMode } from "@theforge/shared-types";
 import { Button, UnderlineTabs } from "@/components/ui";
 import MddViewer from "@/components/MddViewer";
+import { DistributionManagerDialog } from "@/components/DistributionManagerDialog";
 import { useCompiledSpec } from "@/hooks/useCompiledSpec";
 import {
   COMPILED_HANDOFF_HINT,
@@ -75,10 +77,37 @@ function SectionActions({ section }: { section: CompiledDocSection }) {
 
 /** Documento compilado V2 (solo lectura). */
 export function V2CompiledDocPanel({ panel, projectId, refreshKey = 0 }: V2CompiledDocPanelProps) {
-  const { compiled, loading, error, empty, reload } = useCompiledSpec(projectId, true, refreshKey);
+  const [selectedEdition, setSelectedEdition] = useState<string | null>(null);
+  const [selectedMode, setSelectedMode] = useState<CompilationMode>("cumulative");
+  const [distDialogOpen, setDistDialogOpen] = useState(false);
+
+  const { compiled, loading, error, empty, reload } = useCompiledSpec(
+    projectId,
+    true,
+    refreshKey,
+    selectedEdition,
+    selectedMode,
+  );
   const sections = useMemo(() => buildCompiledDocSections(panel, compiled), [panel, compiled]);
   const [activeId, setActiveId] = useState<string>("");
   const active = sections.find((s) => s.id === activeId) ?? sections[0];
+  const distMeta = compiled?.distribution;
+  const availableEditions = distMeta?.enabled ? distMeta.availableEditions : [];
+  const selectedEditionObj = availableEditions.find((e) => e.id === selectedEdition);
+  const canUseDelta = Boolean(selectedEditionObj && selectedEditionObj.extends.length > 0);
+
+  useEffect(() => {
+    if (!canUseDelta && selectedMode === "delta") {
+      setSelectedMode("cumulative");
+    }
+  }, [canUseDelta, selectedMode]);
+
+  useEffect(() => {
+    if (selectedEdition && !availableEditions.some((e) => e.id === selectedEdition)) {
+      setSelectedEdition(null);
+      setSelectedMode("cumulative");
+    }
+  }, [availableEditions, selectedEdition]);
 
   if (loading && !compiled) {
     return (
@@ -112,11 +141,63 @@ export function V2CompiledDocPanel({ panel, projectId, refreshKey = 0 }: V2Compi
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-      <p className="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
-        <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden />
-        {COMPILED_READONLY_NOTICE}
-        {compiled?.hash ? <span className="ml-1 font-mono opacity-70">· {compiled.hash.slice(0, 8)}</span> : null}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
+          <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          {COMPILED_READONLY_NOTICE}
+          {compiled?.hash ? <span className="ml-1 font-mono opacity-70">· {compiled.hash.slice(0, 8)}</span> : null}
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          {availableEditions.length > 0 ? (
+            <>
+              <select
+                value={selectedEdition ?? ""}
+                onChange={(e) => setSelectedEdition(e.target.value || null)}
+                aria-label="Edición compilada"
+                className="rounded-md border border-[var(--border)] bg-[var(--card)] px-2 py-1 text-xs text-[var(--foreground)]"
+              >
+                <option value="">Todas (Maestro)</option>
+                {availableEditions.map((ed) => (
+                  <option key={ed.id} value={ed.id}>
+                    {ed.id} · {ed.license}
+                  </option>
+                ))}
+              </select>
+              {canUseDelta ? (
+                <select
+                  value={selectedMode}
+                  onChange={(e) => setSelectedMode(e.target.value as CompilationMode)}
+                  aria-label="Modo de proyección"
+                  className="rounded-md border border-[var(--border)] bg-[var(--card)] px-2 py-1 text-xs text-[var(--foreground)]"
+                >
+                  <option value="cumulative">Acumulativo</option>
+                  <option value="delta">Solo delta</option>
+                </select>
+              ) : null}
+            </>
+          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setDistDialogOpen(true)}
+            aria-label="Configurar compilación por ediciones"
+          >
+            <Layers className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+            Ediciones
+          </Button>
+        </div>
+      </div>
+      <DistributionManagerDialog
+        open={distDialogOpen}
+        onOpenChange={setDistDialogOpen}
+        projectId={projectId}
+        onSaved={() => {
+          setSelectedEdition(null);
+          setSelectedMode("cumulative");
+          reload();
+        }}
+      />
       <p className="text-xs text-[var(--muted-foreground)]">{COMPILED_HANDOFF_HINT}</p>
       <div className="flex flex-wrap items-center justify-between gap-2">
         {sections.length > 1 ? (

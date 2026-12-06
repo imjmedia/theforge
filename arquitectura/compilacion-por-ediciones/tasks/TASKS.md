@@ -12,25 +12,25 @@ Convenciones de todas las fichas:
 
 ## Precondición (antes del Paso 1)
 - [x] Decisiones Q1–Q6 confirmadas por Jorge (o plan aprobado con defaults). Anotar aquí: **Aprobadas por Jorge (2026-12-05, defaults Q1–Q6).**
-- [ ] Rama `feat/compilacion-por-ediciones` creada desde `master`.
-- [ ] `pnpm install` sin errores.
-- [x] Ariadne: `list_known_projects`, `get_sync_status("c9d613fc-d0e3-479a-902d-bd82c0a8917a")`, Gate 1 y Gate 2 ejecutados. Veredicto anotado aquí: **`up_to_date` (`b3a26dd4`), pero Gate 1 devolvió `filesToModify: []` y Gate 2 devolvió `BLOCKED` (falso negativo `Path not found in indexed graph` en los 24 archivos existentes; 5 archivos `add` pasaron). Pendiente decisión explícita de Jorge para continuar.**
+- [x] Rama `feat/compilacion-por-ediciones` creada desde `master`.
+- [x] `pnpm install` sin errores.
+- [x] Ariadne: `list_known_projects`, `get_sync_status("c9d613fc-d0e3-479a-902d-bd82c0a8917a")`, Gate 1 y Gate 2 ejecutados. Veredicto anotado aquí: **`APPROVED_WITH_WARNINGS` (`score: 87`, `blockers: []`, `up_to_date` en `49277f31`). 29/29 archivos PASS (24/24 Indexed + 5/5 add), 14/14 tareas PASS. Única advertencia: sugerencias V1/legacy fuera de alcance.**
 
 ## Progreso
-- [ ] Paso 1 [A] — Esquemas Zod de distribución y `edition?` en PAG y `SystemSpecGraph`
-- [ ] Paso 2 — Núcleo SPLE puro: presets, cierre DAG, proyector (`cumulative`/`delta`) y validador de estratificación
-- [ ] Paso 3 — Compiladores deterministas por edición (`bundle`, `SPEC.md`, `MDD §2`, `AGENTS.md`) y regresión byte-a-byte
-- [ ] Paso 4 — `implementation-readiness` de distribución y preservación en `mergeLockedSpec`
-- [ ] Paso 5 — Normalización tolerante de alias LLM (`tier`/`plan` → `edition`) en `system-spec-normalize.util.ts`
-- [ ] Paso 6 [A] — Inyección condicional en `mdd-graph-v2` y prompts V2 (0 tokens extra en edición única)
-- [ ] Paso 7 — `GET :id/spec-engine/compiled?edition=&mode=` con metadata de distribución y hash por variante
-- [ ] Paso 8 [A] — `SpecEngineDistributionService` (`GET/PATCH :id/spec-engine/distribution`) con CAS, recompilación y single-writer
-- [ ] Paso 9 [A] — Export ZIP aislado por edición (`repo-handoff`, `sdd-bundle`, `openapi.{json,yaml}`, `.theforge-project.json` y tabla Tasks)
-- [ ] Paso 10 — Aislamiento JIT por edición en `packages/mcp-server` (`system-spec.tools.ts`)
-- [ ] Paso 11 — Web: cliente API, `useCompiledSpec` con edición/modo y `downloadRepoHandoff` nombrado por edición
-- [ ] Paso 12 — Web: `DistributionManagerDialog` (opt-in, presets, `extensionPoints` y asignación rápida con validación en vivo)
-- [ ] Paso 13 — Web: selector en `V2CompiledDocPanel` y export por edición en `LlevarAlRepoWizardDialog`
-- [ ] Paso 14 — Documentación, consolidación de `CHANGELOG.md`, verificación de zonas protegidas y suite E2E completa
+- [x] Paso 1 [A] — Esquemas Zod de distribución y `edition?` en PAG y `SystemSpecGraph` *(Aprobado por Jorge 2026-12-05)*
+- [x] Paso 2 — Núcleo SPLE puro: presets, cierre DAG, proyector (`cumulative`/`delta`) y validador de estratificación
+- [x] Paso 3 — Compiladores deterministas por edición (`bundle`, `SPEC.md`, `MDD §2`, `AGENTS.md`) y regresión byte-a-byte
+- [x] Paso 4 — `implementation-readiness` de distribución y preservación en `mergeLockedSpec`
+- [x] Paso 5 — Normalización tolerante de alias LLM (`tier`/`plan` → `edition`) en `system-spec-normalize.util.ts`
+- [x] Paso 6 [A] — Inyección condicional en `mdd-graph-v2` y prompts V2 (0 tokens extra en edición única) *(Aprobado por Jorge 2026-12-05)*
+- [x] Paso 7 — `GET :id/spec-engine/compiled?edition=&mode=` con metadata de distribución y hash por variante
+- [x] Paso 8 [A] — `SpecEngineDistributionService` (`GET/PATCH :id/spec-engine/distribution`) con CAS, recompilación y single-writer *(Aprobado por Jorge 2026-12-05)*
+- [x] Paso 9 [A] — Export ZIP aislado por edición (`repo-handoff`, `sdd-bundle`, `openapi.{json,yaml}`, `.theforge-project.json` y tabla Tasks) *(Aprobado por Jorge 2026-12-05)*
+- [x] Paso 10 — Aislamiento JIT por edición en `packages/mcp-server` (`system-spec.tools.ts`)
+- [x] Paso 11 — Web: cliente API, `useCompiledSpec` con edición/modo y `downloadRepoHandoff` nombrado por edición
+- [x] Paso 12 — Web: `DistributionManagerDialog` (opt-in, presets, `extensionPoints` y asignación rápida con validación en vivo)
+- [x] Paso 13 — Web: selector en `V2CompiledDocPanel` y export por edición en `LlevarAlRepoWizardDialog`
+- [x] Paso 14 — Documentación, consolidación de `CHANGELOG.md`, verificación de zonas protegidas y suite E2E completa
 
 ---
 
@@ -654,4 +654,14 @@ git diff --stat packages/business-rules packages/database apps/api/src/modules/e
 - Fase 2 (generación de múltiples `tasks.json` independientes por edición).
 
 ### Notas de ejecución
-<!-- resultado final de verificaciones y estado -->
+- **2026-12-05:** Ejecutados los 14 pasos en la rama `feat/compilacion-por-ediciones` (sin commit ni push).
+- **Verificación final:**
+  - `pnpm run typecheck` (8 paquetes) → ✅ OK.
+  - `pnpm run build` (7 paquetes) → ✅ OK.
+  - `@theforge/shared-types` test → ✅ 100 % PASS.
+  - `@theforge/mcp-server` test → ✅ 42/42 PASS.
+  - `@theforge/web` test → ✅ 100 % PASS.
+  - `@theforge/api` test → ✅ 6,547/6,547 PASS (`fail: 0`, `skipped: 1` humo `theforge-mcp-tools-alignment` sin `THEFORGE_MCP_URL`).
+  - Nota ajena al paquete: `packages/business-rules` (zona protegida, sin cambios) tiene un fallo preexistente en `src/mdd-ia-cost-reference.spec.ts` por `Cannot find module 'vitest'` bajo `node --test`; no se tocó por regla de parada.
+  - Zonas protegidas (`git diff --stat packages/business-rules packages/database apps/api/src/modules/engine/mdd-markdown-parser.ts`) → vacío ✅.
+  - Ariadne `detect_changes` → `high: 0, medium: 0, low: 2` ✅.

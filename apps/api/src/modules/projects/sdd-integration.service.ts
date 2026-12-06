@@ -1,5 +1,12 @@
 import { createHmac } from "node:crypto";
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  UnprocessableEntityException,
+} from "@nestjs/common";
 import { ComplexityLevel, Prisma } from "@theforge/database";
 import {
   buildHandoffMicroSpecFiles,
@@ -7,8 +14,16 @@ import {
   buildOpenSpecChangeExport,
   buildSpecKitBundleFiles,
   checkBrdObjectiveMentionHealth,
+  compilationModeSchema,
   countClarificationMarkers,
+  DistributionNotEnabledError,
+  EditionCycleError,
   extractClarificationItems,
+  projectSystemSpecForEdition,
+  systemSpecGraphSchema,
+  UnknownEditionError,
+  validateDistributionStratification,
+  type CompilationMode,
   type ClarifyDocumentBody,
   type ClarifyableDocumentField,
   type ResolveClarificationsBody,
@@ -128,6 +143,9 @@ export interface RepoHandoffExport {
   featureDir: string;
   projectName: string;
   handoffProfile?: HandoffProfile;
+  edition?: string;
+  license?: string;
+  compilationMode?: CompilationMode;
   specKitFiles: SpecKitBundleFile[];
   agentGovernance: {
     present: boolean;
@@ -223,14 +241,112 @@ export class SddIntegrationService {
     });
   }
 
-  async getExportBundle(projectId: string): Promise<{
+  private validateEditionExportArgs(
+    project: Project & { stages: Stage[] },
+    stage: Stage | null | undefined,
+    editionRaw?: string,
+    modeRaw?: string,
+  ): { edition?: string; mode: CompilationMode; license?: string } {
+    const rawMode = modeRaw?.trim();
+    let mode: CompilationMode = "cumulative";
+    if (rawMode) {
+      const parsedMode = compilationModeSchema.safeParse(rawMode);
+      if (!parsedMode.success) {
+        throw new BadRequestException({
+          statusCode: 400,
+          code: "INVALID_COMPILATION_MODE",
+          message: `Modo de compilación inválido: "${rawMode}". Valores permitidos: cumulative, delta.`,
+        });
+      }
+      mode = parsedMode.data;
+    }
+
+    const edition = editionRaw?.trim() || undefined;
+    if (!edition) return { mode };
+
+    const engine = (project as { specEngineVersion?: SpecEngineVersion }).specEngineVersion ?? "V1";
+    if (engine !== "V2") {
+      throw new UnprocessableEntityException({
+        statusCode: 422,
+        code: "NOT_V2",
+        message: "La exportación filtrada por edición solo está disponible en proyectos V2.",
+      });
+    }
+    const parsedSpec = stage?.systemSpecGraph ? systemSpecGraphSchema.safeParse(stage.systemSpecGraph) : null;
+    if (!parsedSpec?.success) {
+      throw new UnprocessableEntityException({
+        statusCode: 422,
+        code: "NO_SYSTEM_SPEC_GRAPH",
+        message: "La etapa activa no tiene un systemSpecGraph válido para proyectar por edición.",
+      });
+    }
+    if (!parsedSpec.data.distribution?.enabled) {
+      throw new UnprocessableEntityException({
+        statusCode: 422,
+        code: "DISTRIBUTION_NOT_ENABLED",
+        message: "La compilación por ediciones no está habilitada en este proyecto.",
+      });
+    }
+    const strat = validateDistributionStratification(parsedSpec.data);
+    if (!strat.ok) {
+      throw new UnprocessableEntityException({
+        statusCode: 422,
+        code: "DISTRIBUTION_STRATIFICATION_INVALID",
+        message: `El grafo tiene errores de estratificación entre ediciones: ${strat.errors.slice(0, 3).join("; ")}`,
+        errors: strat.errors,
+      });
+    }
+    try {
+      const proj = projectSystemSpecForEdition(parsedSpec.data, edition, { mode });
+      return { edition: proj.projection.edition.id, mode: proj.projection.effectiveMode, license: proj.projection.edition.license };
+    } catch (err) {
+      if (err instanceof UnknownEditionError) {
+        throw new BadRequestException({
+          statusCode: 400,
+          code: err.code,
+          message: err.message,
+          availableEditions: err.availableEditions,
+        });
+      }
+      if (err instanceof DistributionNotEnabledError || err instanceof EditionCycleError) {
+        throw new UnprocessableEntityException({
+          statusCode: 422,
+          code: err.code,
+          message: err.message,
+        });
+      }
+      throw err;
+    }
+  }
+
+  async getExportBundle(
+    projectId: string,
+    opts?: { edition?: string; mode?: string },
+  ): Promise<{
     featureDir: string;
     projectName: string;
+    edition?: string;
+    license?: string;
+    compilationMode?: CompilationMode;
     files: SpecKitBundleFile[];
   }> {
     const project = await this.loadProject(projectId);
     const stage = pickPrimaryStage(project.stages);
     await this.assertCascadeAccuracyHardGate(project, stage);
+    const resolved = this.validateEditionExportArgs(project, stage, opts?.edition, opts?.mode);
+    if (resolved.edition) {
+      return {
+        featureDir: specKitFeatureDir(stage?.ordinal ?? 1, project.name),
+        projectName: project.name,
+        edition: resolved.edition,
+        license: resolved.license,
+        compilationMode: resolved.mode,
+        files: buildMinimalRepoHandoffExport(project, stage, {
+          edition: resolved.edition,
+          mode: resolved.mode,
+        }),
+      };
+    }
     return {
       featureDir: specKitFeatureDir(stage?.ordinal ?? 1, project.name),
       projectName: project.name,
@@ -244,23 +360,38 @@ export class SddIntegrationService {
   async getRepoHandoffExport(
     projectId: string,
     requestedProfile?: HandoffProfile,
+    opts?: { edition?: string; mode?: string },
   ): Promise<RepoHandoffExport> {
     const project = await this.loadProject(projectId);
     const stage = pickPrimaryStage(project.stages);
     await this.assertCascadeAccuracyHardGate(project, stage);
 
-    const effectiveProfile = resolveHandoffProfile({
-      requestedProfile,
-      specEngineVersion:
-        (project as { specEngineVersion?: SpecEngineVersion }).specEngineVersion ?? "V1",
-    });
+    const resolved = this.validateEditionExportArgs(project, stage, opts?.edition, opts?.mode);
+    const effectiveProfile = resolved.edition
+      ? "minimal-executable"
+      : resolveHandoffProfile({
+          requestedProfile,
+          specEngineVersion:
+            (project as { specEngineVersion?: SpecEngineVersion }).specEngineVersion ?? "V1",
+        });
 
     if (effectiveProfile === "minimal-executable") {
       return {
         featureDir: specKitFeatureDir(stage?.ordinal ?? 1, project.name),
         projectName: project.name,
         handoffProfile: "minimal-executable",
-        specKitFiles: buildMinimalRepoHandoffExport(project, stage),
+        ...(resolved.edition
+          ? {
+              edition: resolved.edition,
+              license: resolved.license,
+              compilationMode: resolved.mode,
+            }
+          : {}),
+        specKitFiles: buildMinimalRepoHandoffExport(
+          project,
+          stage,
+          resolved.edition ? { edition: resolved.edition, mode: resolved.mode } : undefined,
+        ),
         agentGovernance: { present: false, files: [] },
       };
     }

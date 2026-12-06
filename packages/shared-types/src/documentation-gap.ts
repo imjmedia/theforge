@@ -148,4 +148,10 @@ export interface TheforgeProjectJson {
   mcp: { tool: string };
   /** Resumen del gate de entrega MDD al exportar (≥9/10). */
   deliveryGate?: MddDeliveryGateResult;
+  /** Sellado de edición cuando el handoff fue compilado para una variante específica. */
+  distribution?: {
+    edition: string;
+    license: string;
+    mode: "cumulative" | "delta";
+  };
 }

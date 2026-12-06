@@ -40,6 +40,12 @@ export interface MinimalAgentsMdInput {
     typecheck: string;
   };
   artifactPaths: string[];
+  /** Metadatos de edición cuando el bundle fue compilado para una variante específica. */
+  distributionBanner?: {
+    edition: string;
+    license: string;
+    mode: "cumulative" | "delta";
+  };
 }
 
 /**
@@ -266,6 +272,12 @@ export function buildMinimalAgentsMd(input: MinimalAgentsMdInput): string {
     `# AGENTS.md — ${input.projectName}`,
     "",
     `> Fuente única de implementación (v2 minimal-executable). Lee primero los contratos ejecutables antes de editar.`,
+    ...(input.distributionBanner
+      ? [
+          `> **Edición:** \`${input.distributionBanner.edition}\` · **Licencia:** \`${input.distributionBanner.license}\` · **Modo:** \`${input.distributionBanner.mode}\``,
+          `> **Frontera:** implementa solo los contratos de \`${input.distributionBanner.edition}\`; pasa \`edition="${input.distributionBanner.edition}"\` en consultas MCP.`,
+        ]
+      : []),
     "",
     "## Stack y Comandos",
     `- **Stack:** ${input.stackSummary}`,

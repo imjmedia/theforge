@@ -7,6 +7,11 @@ import {
   validateProjectArchitectureGraph,
   type ProjectArchitectureGraph,
 } from "../project-architecture-graph.js";
+import { editionIdSchema, systemSpecDistributionSchema } from "./distribution.schema.js";
+import {
+  projectSystemSpecForEdition,
+  validateDistributionStratification,
+} from "./distribution.js";
 
 /**
  * ═══════════════════════════════════════════════════════════
@@ -30,6 +35,7 @@ export type TechnicalMetadataTag = z.infer<typeof technicalMetadataTagSchema>;
 export const systemSpecActorSchema = z.object({
   name: z.string().min(1),
   description: z.string().default(""),
+  edition: editionIdSchema.optional(),
 });
 export type SystemSpecActor = z.infer<typeof systemSpecActorSchema>;
 
@@ -44,6 +50,7 @@ export const systemSpecPackagePinSchema = z.object({
   name: z.string().min(1),
   version: z.string().min(1),
   purpose: z.string().optional(),
+  edition: editionIdSchema.optional(),
 });
 export type SystemSpecPackagePin = z.infer<typeof systemSpecPackagePinSchema>;
 
@@ -60,6 +67,7 @@ export const systemSpecScreenSchema = z.object({
   authRequired: z.boolean().default(true),
   entities: z.array(z.string().min(1)).default([]),
   description: z.string().optional(),
+  edition: editionIdSchema.optional(),
 });
 export type SystemSpecScreen = z.infer<typeof systemSpecScreenSchema>;
 
@@ -69,6 +77,7 @@ export const systemSpecInvariantSchema = z.object({
   rule: z.string().min(1),
   entities: z.array(z.string().min(1)).default([]),
   gherkin: z.string().optional(),
+  edition: editionIdSchema.optional(),
 });
 export type SystemSpecInvariant = z.infer<typeof systemSpecInvariantSchema>;
 
@@ -79,6 +88,7 @@ export const systemSpecRbacRuleSchema = z.object({
   role: z.string().min(1),
   resource: z.string().min(1),
   actions: z.array(rbacActionSchema).min(1),
+  edition: editionIdSchema.optional(),
 });
 export type SystemSpecRbacRule = z.infer<typeof systemSpecRbacRuleSchema>;
 
@@ -102,6 +112,7 @@ export const systemSpecEnvVarSchema = z.object({
   required: z.boolean().default(true),
   example: z.string().default(""),
   description: z.string().optional(),
+  edition: editionIdSchema.optional(),
 });
 export type SystemSpecEnvVar = z.infer<typeof systemSpecEnvVarSchema>;
 
@@ -110,6 +121,7 @@ export const systemSpecInfraServiceSchema = z.object({
   image: z.string().regex(INFRA_IMAGE_REGEX, "Imagen inválida (sin espacios ni saltos de línea)"),
   ports: z.array(z.string()).default([]),
   env: z.record(z.string().regex(ENV_KEY_REGEX, "Clave de env inválida (^[A-Za-z_][A-Za-z0-9_]*$)"), z.string()).default({}),
+  edition: editionIdSchema.optional(),
 });
 export type SystemSpecInfraService = z.infer<typeof systemSpecInfraServiceSchema>;
 
@@ -126,6 +138,7 @@ export const systemSpecAdrSchema = z.object({
   title: z.string().min(1),
   decision: z.string().min(1),
   rationale: z.string().min(1),
+  edition: editionIdSchema.optional(),
 });
 export type SystemSpecAdr = z.infer<typeof systemSpecAdrSchema>;
 
@@ -144,6 +157,7 @@ export const systemSpecGraphSchema = z.object({
   security: systemSpecSecuritySchema.default({}),
   infra: systemSpecInfraSchema.default({}),
   adrs: z.array(systemSpecAdrSchema).default([]),
+  distribution: systemSpecDistributionSchema.optional(),
 });
 export type SystemSpecGraph = z.infer<typeof systemSpecGraphSchema>;
 
@@ -171,7 +185,10 @@ export function systemSpecGraphToPag(spec: SystemSpecGraph): ProjectArchitecture
 /**
  * Validador determinista de integridad referencial y completitud básica de `SystemSpecGraph`.
  */
-export function validateSystemSpecGraph(spec: SystemSpecGraph): {
+export function validateSystemSpecGraph(
+  spec: SystemSpecGraph,
+  opts?: { skipEditionProjectionCheck?: boolean },
+): {
   ok: boolean;
   errors: string[];
   warnings: string[];
@@ -220,6 +237,23 @@ export function validateSystemSpecGraph(spec: SystemSpecGraph): {
   }
   if (spec.invariants.length === 0) {
     warnings.push("invariants está vacío: define reglas de negocio verificables para reducir alucinaciones.");
+  }
+
+  if (spec.distribution?.enabled && !opts?.skipEditionProjectionCheck) {
+    const strat = validateDistributionStratification(spec);
+    errors.push(...strat.errors);
+    warnings.push(...strat.warnings);
+
+    // I5: garantizar que cada edición declarada compila con integridad referencial válida
+    if (strat.ok) {
+      for (const ed of spec.distribution.editions) {
+        const projected = projectSystemSpecForEdition(spec, ed.id, { mode: "cumulative" });
+        const sub = validateSystemSpecGraph(projected.spec, { skipEditionProjectionCheck: true });
+        for (const subErr of sub.errors) {
+          errors.push(`[Edición "${ed.id}"] ${subErr}`);
+        }
+      }
+    }
   }
 
   return { ok: errors.length === 0, errors, warnings };

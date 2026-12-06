@@ -1,3 +1,5 @@
+export * from "./distribution.schema.js";
+export * from "./distribution.js";
 export * from "./system-spec-graph.schema.js";
 export * from "./compilers/compile-prisma-schema.js";
 export * from "./compilers/compile-sql-ddl.js";

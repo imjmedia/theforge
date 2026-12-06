@@ -177,6 +177,40 @@ describe("systemSpecGraphSchema + validateSystemSpecGraph", () => {
     assert.ok(res.errors.some((e) => e.includes("super_ghost")));
     assert.ok(res.warnings.some((w) => w.includes("outOfScope")));
   });
+  it("acepta distribution y edition? en nodos y campos, y rechaza slugs inválidos", () => {
+    const valid = systemSpecGraphSchema.safeParse({
+      projectName: "MultiEd",
+      distribution: {
+        enabled: true,
+        defaultEdition: "oss-core",
+        editions: [
+          { id: "oss-core", name: "Core", license: "Apache-2.0", extends: [] },
+          { id: "commercial", name: "Commercial", license: "Proprietary", extends: ["oss-core"] },
+        ],
+      },
+      entities: [
+        {
+          name: "User",
+          edition: "oss-core",
+          fields: [
+            { name: "id", type: "UUID", required: true, constraints: [] },
+            { name: "sso_id", type: "String", required: false, edition: "commercial", constraints: [] },
+          ],
+        },
+      ],
+    });
+    assert.equal(valid.success, true);
+
+    const badSlug = systemSpecGraphSchema.safeParse({
+      projectName: "MultiEd",
+      distribution: {
+        enabled: true,
+        defaultEdition: "OSS Core",
+        editions: [{ id: "OSS Core", name: "Core", license: "Apache-2.0", extends: [] }],
+      },
+    });
+    assert.equal(badSlug.success, false);
+  });
 });
 
 describe("collectImplementationReadinessGaps", () => {

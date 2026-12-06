@@ -8,6 +8,7 @@ import {
   REPAIR_TRUNCATION_MARKER,
   buildSystemSpecSchemaPrompt,
   createMddGraphV2,
+  detectMultiEditionIntent,
   ensureHighSecurityAuditFieldsInSpec,
   SYSTEM_SPEC_MINIMAL_EXAMPLE,
 } from "./mdd-graph-v2.js";
@@ -430,5 +431,19 @@ describe("createMddGraphV2 — patrones SSOT y red de seguridad Outbox", () => {
     const audit = out.entities.find((e) => e.name === "AuditLog")!;
     assert.ok(audit.fields.some((f) => f.name === "ip_address"));
     assert.ok(audit.fields.some((f) => f.name === "user_agent"));
+  });
+
+  it("CL-01 / Paso 6: omite distribution/edition del schema en briefs de edición única y los inyecta en briefs Open Core", () => {
+    assert.equal(detectMultiEditionIntent("SaaS comercial B2B de facturación"), false);
+    assert.equal(detectMultiEditionIntent("Producto Open Core con edición gratuita y edición comercial"), true);
+
+    const singlePrompt = buildSystemSpecSchemaPrompt({ includeDistribution: false });
+    assert.equal(singlePrompt.includes('"distribution"'), false);
+    assert.equal(singlePrompt.includes('"edition"'), false);
+
+    const multiPrompt = buildSystemSpecSchemaPrompt({ includeDistribution: true });
+    assert.equal(multiPrompt.includes('"distribution"'), true);
+    assert.equal(multiPrompt.includes('"edition"'), true);
+    assert.match(multiPrompt, /Reglas de Distribución Multi-Edición/);
   });
 });

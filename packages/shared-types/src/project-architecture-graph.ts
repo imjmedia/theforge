@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { editionIdSchema } from "./system-spec/distribution.schema.js";
 
 /**
  * ═══════════════════════════════════════════════════════════
@@ -27,6 +28,7 @@ export const pagFieldSchema = z.object({
   required: z.boolean().default(true),
   description: z.string().optional(),
   constraints: z.array(pagFieldConstraintSchema).default([]),
+  edition: editionIdSchema.optional(),
 });
 export type PagField = z.infer<typeof pagFieldSchema>;
 
@@ -46,6 +48,7 @@ export const pagEntitySchema = z.object({
   primaryKey: z.string().default("id"),
   indexes: z.array(z.string()).default([]),
   theforgeSources: z.array(pagTheforgeSourceSchema).optional(),
+  edition: editionIdSchema.optional(),
 });
 export type PagEntity = z.infer<typeof pagEntitySchema>;
 
@@ -84,6 +87,7 @@ export const pagEndpointSchema = z.object({
   responseSchema: openApiJsonSchema.optional(), // JSON Schema OpenAPI 3.1 del response (200/201)
   errorCodes: z.array(z.number()).default([400, 401, 403, 404, 500]),
   theforgeSources: z.array(pagTheforgeSourceSchema).optional(),
+  edition: editionIdSchema.optional(),
 });
 export type PagEndpoint = z.infer<typeof pagEndpointSchema>;
 
@@ -92,6 +96,7 @@ export const pagServiceSchema = z.object({
   layer: z.enum(["backend_module", "gateway", "worker_queue", "bff", "frontend_surface"]),
   handledEndpoints: z.array(z.string()).default([]), // paths manejados
   dependencies: z.array(z.string()).default([]), // otros módulos o servicios externos
+  edition: editionIdSchema.optional(),
 });
 export type PagService = z.infer<typeof pagServiceSchema>;
 

@@ -6,7 +6,7 @@
 | Modo | Modificación (extensión opt-in sobre motor V2 / `SystemSpecGraph`) |
 | Repo | `kreodevs/theforge` (monorepo pnpm + Turborepo) |
 | Rama base | `master` (commit `b3a26dd4`) |
-| Estado | **Aprobado por Jorge (2026-12-05), listo para ejecutar tras decisión sobre Ariadne Gate 2** |
+| Estado | **Implementado completo y publicado en `v2.3.0` (`feat/compilacion-por-ediciones` → `master`)** |
 | Carpeta | `arquitectura/compilacion-por-ediciones/` |
 | Pasos | 14 fichas en orden estricto (Pasos 1–14, ver [tasks/TASKS.md](./tasks/TASKS.md)) |
 

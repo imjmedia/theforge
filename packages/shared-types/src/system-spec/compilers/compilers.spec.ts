@@ -687,3 +687,174 @@ describe("DDL: tipos parametrizados", () => {
     assert.match(ddl, /otro VARCHAR\(255\)/);
   });
 });
+
+describe("Compilación condicional por ediciones (SPLE)", () => {
+  function openCoreSpec() {
+    return systemSpecGraphSchema.parse({
+      projectName: "ForgeCloud",
+      summary: "Plataforma Open Core.",
+      distribution: {
+        enabled: true,
+        defaultEdition: "oss-core",
+        editions: [
+          { id: "oss-core", name: "Open Source Core", license: "Apache-2.0", extends: [], repoHint: "org/core" },
+          { id: "commercial", name: "Commercial", license: "Proprietary", extends: ["oss-core"], repoHint: "org/com" },
+        ],
+        extensionPoints: [
+          {
+            id: "ext-billing",
+            name: "BillingHookPort",
+            hostService: "core-api",
+            kind: "port_interface",
+            contract: "Hook post-evento para planes",
+            allowedEditions: ["commercial"],
+          },
+        ],
+      },
+      stack: {
+        runtime: "Node.js 22",
+        backendFramework: "NestJS 11",
+        frontendFramework: "React 19",
+        database: "PostgreSQL 16",
+        orm: "Prisma 5",
+        packageManager: "pnpm",
+        packages: [
+          { name: "zod", version: "3.23.8", edition: "oss-core" },
+          { name: "stripe", version: "16.0.0", edition: "commercial" },
+        ],
+      },
+      services: [
+        { name: "core-api", layer: "backend_module", handledEndpoints: ["/api/v1/users"], dependencies: [], edition: "oss-core" },
+        { name: "billing-module", layer: "backend_module", handledEndpoints: ["/api/v1/billing/checkout"], dependencies: ["core-api"], edition: "commercial" },
+      ],
+      entities: [
+        {
+          name: "User",
+          tableName: "users",
+          primaryKey: "id",
+          edition: "oss-core",
+          fields: [
+            { name: "id", type: "UUID", required: true, constraints: [{ type: "unique" }] },
+            { name: "email", type: "VARCHAR(255)", required: true, constraints: [{ type: "unique" }] },
+            { name: "stripe_customer_id", type: "VARCHAR(120)", required: false, edition: "commercial", constraints: [] },
+          ],
+        },
+        {
+          name: "BillingSubscription",
+          tableName: "billing_subscriptions",
+          primaryKey: "id",
+          edition: "commercial",
+          fields: [
+            { name: "id", type: "UUID", required: true, edition: "commercial", constraints: [{ type: "unique" }] },
+            {
+              name: "user_id",
+              type: "UUID",
+              required: true,
+              edition: "commercial",
+              constraints: [{ type: "foreign_key", reference: { entity: "User", field: "id" } }],
+            },
+          ],
+        },
+      ],
+      endpoints: [
+        { path: "/api/v1/users", method: "GET", authRequired: true, rolesAllowed: ["member"], targetEntity: "User", edition: "oss-core" },
+        { path: "/api/v1/billing/checkout", method: "POST", authRequired: true, rolesAllowed: ["billing_admin"], targetEntity: "BillingSubscription", edition: "commercial" },
+      ],
+      screens: [
+        { id: "scr-users", name: "Usuarios", route: "/users", authRequired: true, entities: ["User"], edition: "oss-core" },
+        { id: "scr-billing", name: "Facturación", route: "/billing", authRequired: true, entities: ["BillingSubscription"], edition: "commercial" },
+      ],
+      invariants: [
+        { id: "INV-1", title: "Email único", rule: "Email único por usuario.", entities: ["User"], edition: "oss-core" },
+        { id: "INV-COM", title: "Pago válido", rule: "Solo un checkout activo.", entities: ["BillingSubscription"], edition: "commercial" },
+      ],
+      security: {
+        authStrategy: "JWT Bearer",
+        rbacMatrix: [
+          { role: "member", resource: "User", actions: ["read"], edition: "oss-core" },
+          { role: "billing_admin", resource: "BillingSubscription", actions: ["manage"], edition: "commercial" },
+        ],
+      },
+      infra: {
+        healthCheckPath: "/health",
+        envVars: [
+          { name: "DATABASE_URL", required: true, example: "postgres://localhost/app", edition: "oss-core" },
+          { name: "STRIPE_SECRET_KEY", required: true, example: "sk_test_123", edition: "commercial" },
+        ],
+        services: [
+          { name: "postgres", image: "postgres:16-alpine", ports: ["5432:5432"], env: {}, edition: "oss-core" },
+          { name: "clickhouse", image: "clickhouse/clickhouse-server:24", ports: ["8123:8123"], env: {}, edition: "commercial" },
+        ],
+      },
+      adrs: [
+        { id: "ADR-CORE", title: "Núcleo modular", decision: "Puertos", rationale: "OSS", edition: "oss-core" },
+        { id: "ADR-BILLING", title: "Stripe", decision: "Cobro", rationale: "Comercial", edition: "commercial" },
+      ],
+    });
+  }
+
+  it("CL-01: sin distribution no emite sección de frontera ni altera nada en SPEC/MDD/AGENTS", () => {
+    const plain = systemSpecGraphSchema.parse({
+      projectName: "SoloComercial",
+      entities: [{ name: "Order", fields: [{ name: "id", type: "UUID" }] }],
+    });
+    const b = compileSystemSpecBundle(plain);
+    assert.equal(b.projection, undefined);
+    assert.equal(b.specMd.includes("Distribución y Frontera"), false);
+    assert.equal(b.mdd7Sections.includes("Frontera de Distribución"), false);
+    assert.equal(b.agentsMd.includes("Edición:"), false);
+  });
+
+  it("CL-07, CL-15, CL-24: compilar oss-core elimina 100% los artefactos comerciales, mantiene 7 secciones MDD y AGENTS ≤ 60 líneas", () => {
+    const b = compileSystemSpecBundle(openCoreSpec(), { edition: "oss-core" });
+    assert.equal(b.projection?.edition.id, "oss-core");
+    const joined = [
+      b.specMd,
+      b.mdd7Sections,
+      b.openApiYaml,
+      b.dataContract.content,
+      b.mermaidEr,
+      b.agentsMd,
+      ...b.files.map((f) => f.content),
+    ].join("\n");
+
+    for (const forbidden of [
+      "BillingSubscription",
+      "billing_subscriptions",
+      "stripe_customer_id",
+      "STRIPE_SECRET_KEY",
+      "clickhouse",
+      "billing_admin",
+      "billing-module",
+      "scr-billing",
+      "INV-COM",
+      "ADR-BILLING",
+      "commercial",
+    ]) {
+      assert.equal(joined.includes(forbidden), false, `Fuga comercial detectada en oss-core: ${forbidden}`);
+    }
+
+    // Mantiene extensión de puerto en MDD §2 sin crear sección ## 8.
+    assert.match(b.mdd7Sections, /### Frontera de Distribución y Puntos de Extensión/);
+    assert.match(b.mdd7Sections, /BillingHookPort/);
+    const topSections = b.mdd7Sections.match(/^##\s+\d+\./gm) ?? [];
+    assert.deepEqual(topSections, ["## 1.", "## 2.", "## 3.", "## 4.", "## 5.", "## 6.", "## 7."]);
+
+    // AGENTS.md ≤ 60 líneas con edición y licencia
+    const agentLines = b.agentsMd.trimEnd().split("\n");
+    assert.ok(agentLines.length <= 60, `AGENTS.md excedió 60 líneas: ${agentLines.length}`);
+    assert.match(b.agentsMd, /oss-core/);
+    assert.match(b.agentsMd, /Apache-2\.0/);
+  });
+
+  it("CL-22: modo delta en commercial documenta extensiones de campos sobre User y contratos base heredados", () => {
+    const b = compileSystemSpecBundle(openCoreSpec(), { edition: "commercial", mode: "delta" });
+    assert.equal(b.projection?.effectiveMode, "delta");
+    assert.match(b.specMd, /Extensiones sobre entidades base \(delta\)/);
+    assert.match(b.specMd, /stripe_customer_id/);
+    assert.match(b.specMd, /Contratos heredados del paquete base/);
+    assert.match(b.specMd, /`User`/);
+    assert.match(b.dataContract.content, /model BillingSubscription/);
+    assert.equal(b.dataContract.content.includes("model User"), false);
+  });
+});

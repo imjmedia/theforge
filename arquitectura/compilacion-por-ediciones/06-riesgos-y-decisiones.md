@@ -60,5 +60,7 @@ Jorge confirmó los defaults de **Q1–Q6** (`"estoy de acuerdo"`, 2026-12-05):
 ## 4. Estado de Ariadne durante la planificación y Pre-Gate
 
 - `list_known_projects()` devolvió `kreodevs/theforge` (`id` y `roots[0].id` = `c9d613fc-d0e3-479a-902d-bd82c0a8917a`, rama `master`).
-- Tras completarse el sync (`get_sync_status` → `up_to_date` en commit `b3a26dd4`), **Gate 1** (`get_modification_plan`) devolvió `filesToModify: []` y **Gate 2** (`validate_change_plan`) devolvió **`BLOCKED` (score 0, 24 issues)**: `FILE_EXISTS` falló con `"Path not found in indexed graph"` para los 24 archivos existentes en disco (incluyendo `system-spec-graph.schema.ts` que sí aparece en `semantic_search`), mientras que los 5 archivos `add` pasaron. Es el mismo falso negativo de índice registrado en `arquitectura/modo-design-first/tasks/HANDOFF.md`.
-- Se detuvo la ejecución de código conforme a `AGENTS.md` y `HANDOFF.md` a la espera de autorización explícita de Jorge para proceder sin bloqueo de Gate 2.
+- Tras el ajuste de Ariadne (`get_sync_status` → `up_to_date` en commit `49277f31dc178e23a6f8cd4d950d59ba4f75e5be`, 2026-12-05 23:56 UTC):
+  - **Gate 1 (`get_modification_plan`):** devolvió candidatos reales del grafo.
+  - **Gate 2 (`validate_change_plan`):** veredicto **`APPROVED_WITH_WARNINGS` (`score: 87`, `blockers: []`)** — **29/29 archivos PASS** (`24/24 Indexed` + `5/5 New file`), **14/14 tareas PASS**. La única advertencia sugiere archivos V1/legacy (`conformance.service.ts`, `legacy-deliverables-orchestrator.service.ts`, etc.) que quedan intencionalmente fuera de alcance en este paquete V2 opt-in.
+- El paquete queda desbloqueado para iniciar el Paso 1 `[A]` con `validate_before_edit` por símbolo.

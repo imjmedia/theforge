@@ -1,5 +1,10 @@
 import type { DataContractOrm } from "../../minimal-handoff.util.js";
 import type { SpecKitBundleFile } from "../../spec-kit-bundle.js";
+import type { CompilationMode } from "../distribution.schema.js";
+import {
+  projectSystemSpecForEdition,
+  type SystemSpecProjectionMeta,
+} from "../distribution.js";
 import type { SystemSpecGraph } from "../system-spec-graph.schema.js";
 import { compileSystemSpecToAgentsMd } from "./compile-agents-md.js";
 import { compileDataContract } from "./compile-data-contract.js";
@@ -14,6 +19,14 @@ import {
   compileSystemSpecToSpecMd,
 } from "./compile-spec-markdown.js";
 
+export interface CompileSystemSpecBundleOptions {
+  extraFiles?: SpecKitBundleFile[];
+  /** Si se indica, proyecta determinísticamente el grafo a esta edición antes de compilar. */
+  edition?: string;
+  /** Modo de proyección cuando `edition` está presente (default `"cumulative"`). */
+  mode?: CompilationMode;
+}
+
 export interface CompiledSystemSpecBundle {
   files: SpecKitBundleFile[];
   dataContract: {
@@ -27,6 +40,8 @@ export interface CompiledSystemSpecBundle {
   mdd7Sections: string;
   agentsMd: string;
   mermaidEr: string;
+  /** Presente únicamente cuando se compiló una edición proyectada. */
+  projection?: SystemSpecProjectionMeta;
 }
 
 function compileScreensMarkdown(spec: SystemSpecGraph): string {
@@ -46,21 +61,32 @@ function compileScreensMarkdown(spec: SystemSpecGraph): string {
 }
 
 /**
- * Compila determinísticamente un `SystemSpecGraph` completo en todos sus artefactos
+ * Compila determinísticamente un `SystemSpecGraph` completo (o una edición proyectada) en todos sus artefactos
  * ejecutables y de documentación (`AGENTS.md`, `SPEC.md`, contrato de datos, OpenAPI,
  * `erDiagram`, MDD 7 secciones, `.env.example`, `docker-compose.yml`).
  */
 export function compileSystemSpecBundle(
   spec: SystemSpecGraph,
-  opts?: { extraFiles?: SpecKitBundleFile[] },
+  opts?: CompileSystemSpecBundleOptions,
 ): CompiledSystemSpecBundle {
-  const dataContract = compileDataContract(spec);
-  const { specObject: openApiSpec, yaml: openApiYaml } = compileSystemSpecToOpenApi(spec);
-  const mermaidEr = compileSystemSpecToMermaidEr(spec);
-  const specMd = compileSystemSpecToSpecMd(spec);
-  const mdd7Sections = compileSystemSpecToMdd7Sections(spec);
-  const envExample = compileSystemSpecToEnvExample(spec);
-  const dockerCompose = compileSystemSpecToDockerCompose(spec);
+  let effectiveSpec = spec;
+  let projection: SystemSpecProjectionMeta | undefined;
+
+  if (opts?.edition) {
+    const projected = projectSystemSpecForEdition(spec, opts.edition, {
+      mode: opts.mode ?? "cumulative",
+    });
+    effectiveSpec = projected.spec;
+    projection = projected.projection;
+  }
+
+  const dataContract = compileDataContract(effectiveSpec);
+  const { specObject: openApiSpec, yaml: openApiYaml } = compileSystemSpecToOpenApi(effectiveSpec);
+  const mermaidEr = compileSystemSpecToMermaidEr(effectiveSpec);
+  const specMd = compileSystemSpecToSpecMd(effectiveSpec, { projection });
+  const mdd7Sections = compileSystemSpecToMdd7Sections(effectiveSpec, { projection });
+  const envExample = compileSystemSpecToEnvExample(effectiveSpec);
+  const dockerCompose = compileSystemSpecToDockerCompose(effectiveSpec);
 
   const files: SpecKitBundleFile[] = [{ path: "SPEC.md", content: specMd }];
 
@@ -70,8 +96,8 @@ export function compileSystemSpecBundle(
 
   files.push({ path: "contracts/openapi.yaml", content: openApiYaml });
 
-  if (spec.screens.length > 0) {
-    files.push({ path: "design/pantallas.md", content: compileScreensMarkdown(spec) });
+  if (effectiveSpec.screens.length > 0) {
+    files.push({ path: "design/pantallas.md", content: compileScreensMarkdown(effectiveSpec) });
   }
 
   if (envExample !== null) {
@@ -90,7 +116,7 @@ export function compileSystemSpecBundle(
   }
 
   const artifactPaths = files.map((f) => f.path).filter((p) => p !== ".theforge-project.json");
-  const agentsMd = compileSystemSpecToAgentsMd(spec, artifactPaths);
+  const agentsMd = compileSystemSpecToAgentsMd(effectiveSpec, artifactPaths, { projection });
   files.unshift({ path: "AGENTS.md", content: agentsMd });
 
   return {
@@ -102,5 +128,6 @@ export function compileSystemSpecBundle(
     mdd7Sections,
     agentsMd,
     mermaidEr,
+    ...(projection ? { projection } : {}),
   };
 }

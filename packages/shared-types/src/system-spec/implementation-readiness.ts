@@ -218,7 +218,43 @@ export function collectImplementationReadinessGaps(
     }
   }
 
-  gaps.push(...collectResponseCoverageGaps(spec), ...collectRbacReadWithoutGetGaps(spec));
+  gaps.push(
+    ...collectResponseCoverageGaps(spec),
+    ...collectRbacReadWithoutGetGaps(spec),
+    ...collectDistributionReadinessGaps(spec),
+  );
+
+  return gaps;
+}
+
+/** 11. Huecos deterministas cuando `distribution.enabled === true`: licencias sin fijar y ediciones derivadas sin extensionPoints. */
+function collectDistributionReadinessGaps(spec: SystemSpecGraph): ImplementationReadinessGap[] {
+  const dist = spec.distribution;
+  if (!dist || !dist.enabled) return [];
+  const gaps: ImplementationReadinessGap[] = [];
+
+  const unpinnedLicenses = dist.editions
+    .filter((ed) => !ed.license.trim() || UNPINNED_RE.test(ed.license))
+    .map((ed) => ed.id);
+  if (unpinnedLicenses.length > 0) {
+    gaps.push({
+      severity: "medium",
+      area: "business",
+      description: `Las siguientes ediciones tienen licencia sin fijar (${unpinnedLicenses.join(", ")}). Declara una licencia concreta (ej. Apache-2.0, MIT, Proprietary) antes de exportar repositorios separados.`,
+      refs: unpinnedLicenses,
+    });
+  }
+
+  const derivedIds = new Set(dist.editions.filter((ed) => ed.extends.length > 0).map((ed) => ed.id));
+  const derivedServices = spec.services.filter((s) => s.edition && derivedIds.has(s.edition));
+  if (derivedServices.length > 0 && dist.extensionPoints.length === 0) {
+    gaps.push({
+      severity: "medium",
+      area: "business",
+      description: `Hay módulos en ediciones derivadas (${derivedServices.map((s) => s.name).join(", ")}) pero ningún extensionPoint declarado en distribution.extensionPoints. Documenta los puertos de extensión para mantener desacoplado el núcleo.`,
+      refs: derivedServices.map((s) => s.name),
+    });
+  }
 
   return gaps;
 }

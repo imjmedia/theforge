@@ -1,4 +1,11 @@
-import { Inject, Injectable, BadRequestException, NotFoundException, forwardRef } from "@nestjs/common";
+import {
+  Inject,
+  Injectable,
+  BadRequestException,
+  NotFoundException,
+  UnprocessableEntityException,
+  forwardRef,
+} from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service.js";
 import { getRequestUserId, getRequestUserRole } from "../../common/request-user.store.js";
 import { isAdminOrAbove } from "../../common/roles.js";
@@ -10,6 +17,13 @@ import {
   type TasksPipelineProgress,
   exportPagToOpenApiSpec,
   exportPagToOpenApiYaml,
+  DistributionNotEnabledError,
+  EditionCycleError,
+  projectSystemSpecForEdition,
+  systemSpecGraphSchema,
+  systemSpecGraphToPag,
+  UnknownEditionError,
+  validateDistributionStratification,
 } from "@theforge/shared-types";
 
 import { pickPrimaryStage } from "./stage-helpers.js";
@@ -506,9 +520,65 @@ export class ProjectsService implements IOrchestratorProjectsPort {
     await this.mddPersist.claimMddWriteFence(targetId, fence);
   }
 
-  async getOpenApiSpec(projectId: string): Promise<Record<string, any>> {
+  private resolveOpenApiPagForEdition(
+    stages: Parameters<typeof resolveProjectOpenApiPag>[0],
+    editionRaw?: string,
+  ) {
+    const edition = editionRaw?.trim();
+    if (!edition) {
+      return resolveProjectOpenApiPag(stages);
+    }
+    const primary = pickPrimaryStage(stages ?? []);
+    const parsed = primary?.systemSpecGraph ? systemSpecGraphSchema.safeParse(primary.systemSpecGraph) : null;
+    if (!parsed?.success) {
+      throw new UnprocessableEntityException({
+        statusCode: 422,
+        code: "NO_SYSTEM_SPEC_GRAPH",
+        message: "La etapa activa no tiene un systemSpecGraph válido para filtrar OpenAPI por edición.",
+      });
+    }
+    if (!parsed.data.distribution?.enabled) {
+      throw new UnprocessableEntityException({
+        statusCode: 422,
+        code: "DISTRIBUTION_NOT_ENABLED",
+        message: "La compilación por ediciones no está habilitada en este proyecto.",
+      });
+    }
+    const strat = validateDistributionStratification(parsed.data);
+    if (!strat.ok) {
+      throw new UnprocessableEntityException({
+        statusCode: 422,
+        code: "DISTRIBUTION_STRATIFICATION_INVALID",
+        message: `Errores de estratificación entre ediciones: ${strat.errors.slice(0, 3).join("; ")}`,
+        errors: strat.errors,
+      });
+    }
+    try {
+      const projected = projectSystemSpecForEdition(parsed.data, edition);
+      return systemSpecGraphToPag(projected.spec);
+    } catch (err) {
+      if (err instanceof UnknownEditionError) {
+        throw new BadRequestException({
+          statusCode: 400,
+          code: err.code,
+          message: err.message,
+          availableEditions: err.availableEditions,
+        });
+      }
+      if (err instanceof DistributionNotEnabledError || err instanceof EditionCycleError) {
+        throw new UnprocessableEntityException({
+          statusCode: 422,
+          code: err.code,
+          message: err.message,
+        });
+      }
+      throw err;
+    }
+  }
+
+  async getOpenApiSpec(projectId: string, edition?: string): Promise<Record<string, any>> {
     const project = await loadAccessibleProjectWithStages(this.prisma, projectId);
-    const pag = resolveProjectOpenApiPag(project.stages ?? []);
+    const pag = this.resolveOpenApiPagForEdition(project.stages ?? [], edition);
 
     if (!pag) {
       throw new NotFoundException(
@@ -519,9 +589,9 @@ export class ProjectsService implements IOrchestratorProjectsPort {
     return exportPagToOpenApiSpec(pag);
   }
 
-  async getOpenApiYaml(projectId: string): Promise<string> {
+  async getOpenApiYaml(projectId: string, edition?: string): Promise<string> {
     const project = await loadAccessibleProjectWithStages(this.prisma, projectId);
-    const pag = resolveProjectOpenApiPag(project.stages ?? []);
+    const pag = this.resolveOpenApiPagForEdition(project.stages ?? [], edition);
 
     if (!pag) {
       throw new NotFoundException(

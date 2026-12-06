@@ -107,4 +107,79 @@ describe("system-spec JIT tools", () => {
     assert.match(r.error, /Argumentos inválidos/);
     assert.equal(h.migrate_spec_engine, undefined);
   });
+
+  test("CL-20: get_entity_contract y get_endpoint_contract con edition=oss-core ocultan entidades, campos y endpoints comerciales", async () => {
+    const multiProject = {
+      id: "p-oc",
+      stages: [
+        {
+          id: "s-oc",
+          ordinal: 1,
+          workflowStatus: "ACTIVE",
+          systemSpecGraph: {
+            version: "2.0.0",
+            projectName: "ForgeOpenCore",
+            distribution: {
+              enabled: true,
+              defaultEdition: "oss-core",
+              editions: [
+                { id: "oss-core", name: "OSS Core", license: "Apache-2.0", extends: [] },
+                { id: "commercial", name: "Commercial", license: "Proprietary", extends: ["oss-core"] },
+              ],
+              extensionPoints: [],
+            },
+            entities: [
+              {
+                name: "User",
+                edition: "oss-core",
+                fields: [
+                  { name: "id", type: "UUID", required: true, constraints: [] },
+                  { name: "stripe_customer_id", type: "String", required: false, edition: "commercial", constraints: [] },
+                ],
+              },
+              {
+                name: "BillingSubscription",
+                edition: "commercial",
+                fields: [{ name: "id", type: "UUID", required: true, edition: "commercial", constraints: [] }],
+              },
+            ],
+            endpoints: [
+              { method: "GET", path: "/api/users", authRequired: false, targetEntity: "User", edition: "oss-core" },
+              { method: "POST", path: "/api/billing/checkout", authRequired: true, targetEntity: "BillingSubscription", edition: "commercial" },
+            ],
+          },
+        },
+      ],
+    };
+    const hOc = createSystemSpecHandlers({
+      get: async () => multiProject,
+      post: async () => ({}),
+    } as never);
+
+    const blocked = JSON.parse(
+      await hOc.get_entity_contract({ projectId: "p-oc", entityName: "BillingSubscription", edition: "oss-core" }),
+    );
+    assert.match(blocked.error, /no disponible en la edición 'oss-core'/);
+    assert.deepEqual(blocked.availableEntities, ["User"]);
+
+    const userOss = JSON.parse(
+      await hOc.get_entity_contract({ projectId: "p-oc", entityName: "User", edition: "oss-core" }),
+    );
+    assert.equal(userOss.edition, "oss-core");
+    assert.deepEqual(
+      userOss.entity.fields.map((f: { name: string }) => f.name),
+      ["id"],
+    );
+
+    const epBlocked = JSON.parse(
+      await hOc.get_endpoint_contract({ projectId: "p-oc", path: "/api/billing/checkout", edition: "oss-core" }),
+    );
+    assert.match(epBlocked.error, /no disponible en la edición 'oss-core'/);
+    assert.deepEqual(epBlocked.availableEndpoints, ["GET /api/users"]);
+
+    const badEd = JSON.parse(
+      await hOc.get_entity_contract({ projectId: "p-oc", entityName: "User", edition: "unknown" }),
+    );
+    assert.equal(badEd.code, "INVALID_EDITION");
+  });
 });
