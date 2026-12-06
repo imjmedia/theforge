@@ -55,5 +55,10 @@ describe("repairPhase0FlowFormat", () => {
     const out = formatDocumentMarkdown(doc);
     assert.match(out, /1\. Un usuario envía un mensaje de WhatsApp/);
     assert.doesNotMatch(out, /## 1\. Un usuario envía/);
+    // También el segundo flujo (sin viñeta al final, seguido directo de ## 5. Roles) debe quedar como lista 1./2.
+    assert.match(out, /1\. Usuario envía un mensaje\./);
+    assert.match(out, /2\. El mensaje se añade al chat\./);
+    assert.doesNotMatch(out, /## 1\. Usuario envía/);
+    assert.doesNotMatch(out, /## 2\. El mensaje se añade/);
   });
 });

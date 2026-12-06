@@ -9,7 +9,8 @@ export const MDD_TOP_SECTION_TITLE =
 
 /** `1. Contexto y Alcance ### Propósito` (sin `##`) → H2 + ### en líneas separadas. */
 function fixBareNumberedSectionGluedSubheadings(draft: string): string {
-  return draft.replace(/^(\d+\.\s+[^\n#]+?)\s+(#{2,4}\s+)/gm, "## $1\n\n$2");
+  // Solo espacios horizontales: `\s+` cruzaría `\n` y promovería pasos `1. …` seguidos de `###`/`##` en otra línea.
+  return draft.replace(/^(\d+\.[ \t]+[^\n#]+?)[ \t]+(#{2,4}[ \t]+)/gm, "## $1\n\n$2");
 }
 
 /** Promueve `1. Contexto y Alcance` suelto a `## 1. Contexto y Alcance`. */

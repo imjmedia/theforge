@@ -40,6 +40,21 @@ describe("repairProseGluedTableLines", () => {
     const out = repairProseGluedTableLines(raw);
     assert.equal(out, "Texto introductorio.\n| Col A | Col B |");
   });
+
+  it("no parte prosa con pipes de alternancia dentro de paréntesis ni enums inline", () => {
+    const rule =
+      "- **Ciclo de vida de suscripción:** `trialing` → `active` → `past_due` → (`active` | `canceled` | `expired`). En `past_due` se abre un período de gracia.";
+    assert.equal(repairProseGluedTableLines(rule), rule);
+    assert.equal(formatDocumentMarkdown(`## 3. Reglas de Negocio\n\n${rule}`), `## 3. Reglas de Negocio\n\n${rule}`);
+  });
+
+  it("ignora pipes dentro de backticks y separa la tabla real que sigue", () => {
+    const raw = "Usa `EDITION=open_core|commercial` en el entorno. | Col A | Col B |";
+    assert.equal(
+      repairProseGluedTableLines(raw),
+      "Usa `EDITION=open_core|commercial` en el entorno.\n| Col A | Col B |",
+    );
+  });
 });
 
 describe("reparaciones de tabla respetan fences de código", () => {

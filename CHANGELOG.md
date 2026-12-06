@@ -4,6 +4,14 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+## [v2.3.2] — 2026-12-05
+
+### Fixed — Formateador Markdown (`formatDocumentMarkdown`): pasos `## 1.` en §4 y pipes inline en prosa
+
+- **`repair-glued-headings.ts`:** `fixBareNumberedSectionGluedSubheadings` ahora usa espacios horizontales (`[ \t]+`) en vez de `\s+`; evita que los pasos numerados `1.`, `2.`, … de `§4 Flujos Principales` seguidos de `###`/`##` en la línea siguiente se promuevan en cascada a `## 1.`, `## 2.`.
+- **`markdown-table.ts`:** `looksLikeGfmTableRow` exige cierre `|` y `splitProsePrefixFromTableLine` ignora pipes dentro de código inline (`` `…` ``) o paréntesis abiertos, evitando partir oraciones como ``(`active` | `canceled` | `expired`)`` en falsas filas de tabla.
+- **Pruebas:** casos de regresión en `repair-glued-headings.spec.ts`, `repair-phase0-flow-format.spec.ts` y `markdown-table.spec.ts`.
+
 ## [v2.3.1] — 2026-12-05
 
 ### Added — Ediciones desde Paso 0 (borrador pre-MDD), criterios de alcance y sugerencia con IA

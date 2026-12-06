@@ -107,4 +107,25 @@ stateDiagram-v2
       "#### inv_logout_no_elimina_documentos: El fin de sesión no elimina documentos — Entidades: SesionOIDCLocal, Documento\n\nRegla.";
     assert.equal(repairGluedMarkdownHeadings(raw), raw);
   });
+
+  it("no promueve pasos numerados de lista a ## N. cuando van seguidos de ### o ## en la línea siguiente", () => {
+    const raw = `## 4. Flujos Principales
+
+### Invocación de IA con fallback automático
+1. Desde un proyecto, se solicita una tarea que requiere IA.
+2. El orquestador selecciona el proveedor principal.
+
+### Invitación de miembros a la organización
+1. Un Owner o Admin invita a un nuevo miembro.
+2. El sistema envía un enlace seguro.
+
+## 5. Roles y Permisos`;
+    const out = repairGluedMarkdownHeadings(raw);
+    assert.doesNotMatch(out, /^## 1\. Desde un proyecto/m);
+    assert.doesNotMatch(out, /^## 2\. El orquestador/m);
+    assert.doesNotMatch(out, /^## 1\. Un Owner/m);
+    assert.doesNotMatch(out, /^## 2\. El sistema/m);
+    assert.match(out, /^1\. Desde un proyecto/m);
+    assert.match(out, /^2\. El sistema envía un enlace seguro\./m);
+  });
 });

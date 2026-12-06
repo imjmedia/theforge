@@ -314,15 +314,41 @@ export function normalizeAllTables(document: string): string {
   return result.join("\n");
 }
 
-/** Fila GFM con al menos dos celdas (`| a | b |`). */
+/** Fila GFM con al menos dos celdas cerradas por pipes (`| a | b |`). */
 function looksLikeGfmTableRow(text: string): boolean {
   const row = text.trim();
-  if (!row.startsWith("|")) return false;
+  if (!row.startsWith("|") || !row.endsWith("|")) return false;
   const cells = row
     .split("|")
     .map((cell) => cell.trim())
     .filter((cell) => cell.length > 0);
   return cells.length >= 2;
+}
+
+/** Encuentra el primer `|` fuera de código inline (`` `...` ``) y de paréntesis abiertos. */
+function findTopLevelTablePipeIndex(text: string): number {
+  let inCode = false;
+  let parenDepth = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (ch === "`") {
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode) continue;
+    if (ch === "(") {
+      parenDepth += 1;
+      continue;
+    }
+    if (ch === ")" && parenDepth > 0) {
+      parenDepth -= 1;
+      continue;
+    }
+    if (ch === "|" && parenDepth === 0) {
+      return i;
+    }
+  }
+  return -1;
 }
 
 /**
@@ -334,7 +360,7 @@ function splitProsePrefixFromTableLine(line: string): string {
   const indent = line.slice(0, line.length - trimmed.length);
   if (trimmed.startsWith("|")) return line;
 
-  const pipeIdx = trimmed.indexOf("|");
+  const pipeIdx = findTopLevelTablePipeIndex(trimmed);
   if (pipeIdx <= 0) return line;
 
   const prefix = trimmed.slice(0, pipeIdx).trimEnd();
