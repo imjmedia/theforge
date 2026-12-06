@@ -1,6 +1,8 @@
-import { AlertTriangle, ArrowRight, Globe, History, Loader2, Play, Rocket, Sparkles, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { AlertTriangle, ArrowRight, Globe, History, Layers, Loader2, Play, Rocket, Sparkles, Trash2 } from "lucide-react";
 import { UnderlineTabs } from "@/components/ui/UnderlineTabs";
 import MddViewer from "@/components/MddViewer";
+import { DistributionManagerDialog } from "@/components/DistributionManagerDialog";
 import { DocEmptyState } from "@/components/DocEmptyState";
 import { DocumentClarificationSection } from "@/components/DocumentClarificationSection";
 import { Phase0InterviewPanel } from "@/components/Phase0InterviewPanel";
@@ -53,6 +55,8 @@ export function WorkshopBenchmarkPanel({
   const phase0AssistedTemplateLabel = useWorkshopStore((s) => s.phase0AssistedTemplateLabel);
   const startPhase0Assisted = useWorkshopStore((s) => s.startPhase0Assisted);
   const stopPhase0Assisted = useWorkshopStore((s) => s.stopPhase0Assisted);
+  const isV2Project = useWorkshopStore((s) => s.project?.specEngineVersion === "V2");
+  const [distDialogOpen, setDistDialogOpen] = useState(false);
 
   const toggleAssisted = () => {
     if (phase0AssistedActive) void stopPhase0Assisted();
@@ -61,16 +65,36 @@ export function WorkshopBenchmarkPanel({
 
   return (
                   <>
-                    <UnderlineTabs
-                      className="mb-4"
-                      tabs={[
-                        { id: "fase0", label: "Fase 0" },
-                        { id: "benchmark", label: "Benchmark" },
-                      ]}
-                      value={benchmarkPhaseTab}
-                      onValueChange={onBenchmarkPhaseTabChange}
-                      ariaLabel="Secciones de benchmark"
-                    />
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                      <UnderlineTabs
+                        tabs={[
+                          { id: "fase0", label: "Fase 0" },
+                          { id: "benchmark", label: "Benchmark" },
+                        ]}
+                        value={benchmarkPhaseTab}
+                        onValueChange={onBenchmarkPhaseTabChange}
+                        ariaLabel="Secciones de benchmark"
+                      />
+                      {isV2Project && projectId?.trim() ? (
+                        <WorkshopPanelButton
+                          tone="secondary"
+                          onClick={() => setDistDialogOpen(true)}
+                          disabled={loading}
+                          title="Define desde Paso 0 si el producto tendrá ediciones (ej. Open Core: núcleo gratuito + edición comercial) y qué entra en cada una"
+                        >
+                          <WorkshopButtonIcon icon={Layers} tone="secondary" />
+                          Ediciones
+                        </WorkshopPanelButton>
+                      ) : null}
+                    </div>
+                    {isV2Project && projectId?.trim() ? (
+                      <DistributionManagerDialog
+                        open={distDialogOpen}
+                        onOpenChange={setDistDialogOpen}
+                        projectId={projectId}
+                        onSaved={() => void onFetchProject(projectId)}
+                      />
+                    ) : null}
 
                     {benchmarkPhaseTab === "fase0" ? (
                       <WorkshopPanelActionRegion

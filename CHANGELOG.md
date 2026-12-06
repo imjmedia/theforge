@@ -4,6 +4,18 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+## [v2.3.1] — 2026-12-05
+
+### Added — Ediciones desde Paso 0 (borrador pre-MDD), criterios de alcance y sugerencia con IA
+
+- **Contratos compartidos (`packages/shared-types`):** `systemSpecEditionSchema.scopeCriteria` («qué entra en esta edición»), `formatDistributionBriefBlock`, `extractDistributionDraftFromShortTermContext` y `suggestSpecDistributionBodySchema`.
+- **Soporte pre-MDD y sugerencia IA (`apps/api`):**
+  - `GET/PATCH :id/spec-engine/distribution` opera también antes de generar el MDD (`hasGraph: false`), guardando `distributionDraft` en `Stage.shortTermContext` con CAS (0 migraciones de BD) y validando jerarquía DAG.
+  - Nuevo `POST :id/spec-engine/distribution/suggest` (`@ProjectScoped("spend")`): analiza Paso 0 / Benchmark y BRD con IA para proponer una división concreta (`scopeCriteria` + `extensionPoints`) en modo HITL (no persiste hasta confirmar).
+  - `ProjectBrdService.suggestBrdFromDbga`, `AiAnalysisService.runMddPipelineStreamV2` y `mdd-graph-v2.ts` inyectan el bloque estructurado de ediciones + `scopeCriteria` directamente al BRD, Clarificador, Arquitecto V2 y Auditor V2, preservando `scopeCriteria` tras compilar.
+- **UI en Paso 0 (`apps/web`):** botón **«Ediciones»** en `WorkshopBenchmarkPanel` (proyectos V2), campo editable «Qué entra en esta edición» por edición y botón **«Sugerir división con IA»** en `DistributionManagerDialog`.
+- **Pruebas:** nuevos casos en `distribution.spec.ts`, `spec-engine-distribution.service.spec.ts` y `projects.access-wiring.spec.ts`.
+
 ### Added — Botón «Ediciones» en la barra de `MDD (compilado)` (V2)
 
 - **`WorkshopMddPanel.tsx`:** añade el botón **«Ediciones»** junto a **«Editar patrones (SSOT)»** cuando el proyecto usa motor V2 compilado, abriendo `DistributionManagerDialog` y recargando automáticamente el MDD compilado tras guardar.

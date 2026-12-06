@@ -164,4 +164,94 @@ describe("SpecEngineDistributionService", () => {
     );
     assert.equal(syncCalls.length, 0);
   });
+
+  it("Paso 0 pre-MDD (sin systemSpecGraph): GET/PATCH guarda distributionDraft en shortTermContext sin tocar MDD ni semáforo", async () => {
+    let stageRow = {
+      id: "stage-p0",
+      ordinal: 1,
+      workflowStatus: "ACTIVE",
+      systemSpecGraph: null as unknown,
+      shortTermContext: { foo: "bar" } as Record<string, unknown>,
+      brdContent: null as string | null,
+      updatedAt: new Date("2026-12-05T10:00:00.000Z"),
+    };
+    const prisma = {
+      project: {
+        findUnique: async () => ({
+          id: "proj-p0",
+          name: "ForgeStart",
+          specEngineVersion: "V2",
+          dbgaContent: "Plataforma Open Core con core de autenticación y módulo comercial de SSO y billing.",
+          phase0SummaryContent: null,
+          stages: [stageRow],
+        }),
+      },
+      stage: {
+        updateMany: async (args: { where: { id: string; updatedAt: Date }; data: Record<string, unknown> }) => {
+          if (args.where.updatedAt.getTime() !== stageRow.updatedAt.getTime()) return { count: 0 };
+          stageRow = {
+            ...stageRow,
+            shortTermContext: args.data.shortTermContext as Record<string, unknown>,
+            updatedAt: new Date(stageRow.updatedAt.getTime() + 1000),
+          };
+          return { count: 1 };
+        },
+        findUnique: async () => ({ id: stageRow.id, updatedAt: stageRow.updatedAt }),
+      },
+    };
+    const aiMock = {
+      generateResponse: async () =>
+        JSON.stringify({
+          rationale: "Separación Open Core sugerida.",
+          distribution: {
+            enabled: true,
+            defaultEdition: "oss-core",
+            editions: [
+              {
+                id: "oss-core",
+                name: "Open Source Core",
+                license: "Apache-2.0",
+                extends: [],
+                scopeCriteria: "Autenticación básica y API core.",
+              },
+              {
+                id: "commercial",
+                name: "Commercial",
+                license: "Proprietary",
+                extends: ["oss-core"],
+                scopeCriteria: "SSO empresarial y billing Stripe.",
+              },
+            ],
+            extensionPoints: [
+              {
+                id: "ext-auth",
+                name: "AuthProviderPort",
+                hostService: "core-api",
+                kind: "port_interface",
+                contract: "Proveedor de identidad externo",
+                allowedEditions: ["commercial"],
+              },
+            ],
+          },
+        }),
+    };
+    const svc = new SpecEngineDistributionService(prisma as never, {} as never, aiMock as never);
+
+    const initial = await svc.getDistribution("proj-p0");
+    assert.equal(initial.hasGraph, false);
+    assert.equal(initial.enabled, false);
+
+    const suggested = await svc.suggestDistribution("proj-p0", { preset: "open-core" });
+    assert.equal(suggested.suggested.defaultEdition, "oss-core");
+    assert.match(suggested.suggested.editions[1]!.scopeCriteria ?? "", /SSO/);
+
+    const saved = await svc.updateDistribution("proj-p0", {
+      expectedUpdatedAt: initial.stageUpdatedAt,
+      distribution: suggested.suggested,
+    });
+    assert.equal(saved.hasGraph, false);
+    assert.equal(saved.enabled, true);
+    assert.equal((stageRow.shortTermContext as { foo?: string }).foo, "bar");
+    assert.ok((stageRow.shortTermContext as { distributionDraft?: unknown }).distributionDraft);
+  });
 });

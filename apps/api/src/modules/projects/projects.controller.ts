@@ -656,6 +656,13 @@ export class ProjectsController {
     return this.specEngineDistribution.updateDistribution(id, body);
   }
 
+  /** Sugiere con IA la separación de ediciones (`scopeCriteria` + `extensionPoints`) desde Paso 0 / BRD (HITL, no persiste). */
+  @ProjectScoped("spend")
+  @Post(":id/spec-engine/distribution/suggest")
+  specEngineSuggestDistribution(@Param("id") id: string, @Body() body: unknown) {
+    return this.specEngineDistribution.suggestDistribution(id, body);
+  }
+
   /** Encola la migración (202). Modo `clone` migra una copia y responde con el `projectId` de la copia. */
   @ProjectScoped("spend")
   @HttpCode(202)

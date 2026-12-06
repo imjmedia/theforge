@@ -30,6 +30,8 @@ export const systemSpecEditionSchema = z.object({
   /** Ediciones padre cuyos nodos hereda esta edición (ej. `commercial` extiende `["oss-core"]`). */
   extends: z.array(editionIdSchema).default([]),
   description: z.string().optional(),
+  /** Criterios de alcance (qué capacidades/módulos entran en esta edición) definidos desde Paso 0. */
+  scopeCriteria: z.string().optional(),
   /** Sugerencia de repositorio destino (ej. `org/app-core`, `org/app-enterprise`). */
   repoHint: z.string().optional(),
 });
@@ -101,3 +103,9 @@ export const updateSpecDistributionBodySchema = z.object({
   nodeEditions: nodeEditionPatchSchema.optional(),
 });
 export type UpdateSpecDistributionBody = z.infer<typeof updateSpecDistributionBodySchema>;
+
+export const suggestSpecDistributionBodySchema = z.object({
+  preset: distributionPresetSchema.optional(),
+  instructions: z.string().max(2000).optional(),
+});
+export type SuggestSpecDistributionBody = z.infer<typeof suggestSpecDistributionBodySchema>;

@@ -72,7 +72,17 @@ import { assertProjectNotMigrating } from "../projects/spec-engine-migration.gua
 import { TheForgeService } from "../theforge/theforge.service.js";
 import { AgentSupervisorService } from "../agent-supervisor/agent-supervisor.service.js";
 import { EpisodicMemoryKind, type ComplexityLevel } from "@theforge/database";
-import { systemSpecGraphSchema, contentIncludesVisionBlock, peelDocumentBodyForPersist, type AuditorOutcome, type ChatImagePart, type MddDeliveryGateResult, expandMddSectionsForSync, MDD_SECTION_TITLES } from "@theforge/shared-types";
+import {
+  extractDistributionDraftFromShortTermContext,
+  systemSpecGraphSchema,
+  contentIncludesVisionBlock,
+  peelDocumentBodyForPersist,
+  type AuditorOutcome,
+  type ChatImagePart,
+  type MddDeliveryGateResult,
+  expandMddSectionsForSync,
+  MDD_SECTION_TITLES,
+} from "@theforge/shared-types";
 import { formatVisionContextBlock, mergeUserTextWithVisionBlock } from "../ai/utils/vision-context.util.js";
 import { markdownToMddStructured } from "./utils/mdd-markdown-to-structured.js";
 import { HumanMessage } from "@langchain/core/messages";
@@ -1365,9 +1375,16 @@ export class AiAnalysisService {
       const stage = targetStageId
         ? await this.prisma.stage.findUnique({
             where: { id: targetStageId },
-            select: { brdContent: true, mddContent: true },
+            select: { brdContent: true, mddContent: true, systemSpecGraph: true, shortTermContext: true },
           })
         : null;
+      const existingParsedSpec = stage?.systemSpecGraph
+        ? systemSpecGraphSchema.safeParse(stage.systemSpecGraph)
+        : null;
+      const distributionHint =
+        (existingParsedSpec?.success && existingParsedSpec.data.distribution?.enabled
+          ? existingParsedSpec.data.distribution
+          : extractDistributionDraftFromShortTermContext(stage?.shortTermContext)) ?? undefined;
       const { lockedPatternIds } = resolveMddGovernancePreservation(clientMddContent, stage?.mddContent);
       const { correctedIds } = resolveGovernancePatternIncompatibilities(lockedPatternIds);
       const activePatternIds = [...correctedIds];
@@ -1402,6 +1419,7 @@ export class AiAnalysisService {
           dbgaContent: dbgaContent.trim() || "(Sin Benchmark.)",
           brdContent: stage?.brdContent?.trim() || undefined,
           governancePatternsBlock,
+          distributionHint,
           activePatternIds: activePatternIds.length > 0 ? activePatternIds : undefined,
           projectName: p.name?.trim() || undefined,
           autonomous: true,

@@ -1,6 +1,10 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
 import type { Stage } from "@theforge/database";
 import type { Estimation } from "@theforge/database";
+import {
+  extractDistributionDraftFromShortTermContext,
+  formatDistributionBriefBlock,
+} from "@theforge/shared-types";
 import { cleanDocumentContent } from "../sessions/document-content.util.js";
 import { prependDocumentTimestamps } from "../engine/document-date-header.util.js";
 import { AiService } from "../ai/ai.service.js";
@@ -61,11 +65,16 @@ export class ProjectBrdService {
       throw new BadRequestException("No hay etapa para persistir BRD.");
     }
     const { text: dbgaForPrompt, truncated: dbgaTruncated } = truncateSourceDocForBrdPrompt(effectiveDbga);
+    const distDraft = extractDistributionDraftFromShortTermContext(stage.shortTermContext);
+    const distBlock = formatDistributionBriefBlock(distDraft);
+    const sourceDocumentWithDistribution = distBlock
+      ? `${dbgaForPrompt}\n\n${distBlock}`
+      : dbgaForPrompt;
 
     const brdPromptBase = buildBrdUserPrompt({
       mode: "greenfield-from-dbga",
       sourceLabel: "DBGA",
-      sourceDocument: dbgaForPrompt,
+      sourceDocument: sourceDocumentWithDistribution,
     });
 
     let brd = "";

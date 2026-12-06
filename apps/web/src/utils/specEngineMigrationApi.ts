@@ -11,6 +11,7 @@ import {
   type BulkSpecEngineMigrationResult,
   type CompilationMode,
   type DistributionNodesSummary,
+  type DistributionPreset,
   type NodeEditionPatch,
   type SpecEngineMigrationMode,
   type SpecEngineMigrationPreview,
@@ -83,6 +84,8 @@ export interface CompiledSpecResponse {
 
 /** Respuesta de `GET/PATCH /projects/:id/spec-engine/distribution`. */
 export interface SpecDistributionResponse {
+  /** `true` si la etapa ya tiene `SystemSpecGraph`; `false` en borrador pre-MDD (Paso 0). */
+  hasGraph?: boolean;
   enabled: boolean;
   distribution: SystemSpecDistribution | null;
   nodesSummary: DistributionNodesSummary;
@@ -94,6 +97,12 @@ export interface SpecDistributionResponse {
   stageId: string;
   stageUpdatedAt: string;
   hash?: string;
+}
+
+/** Respuesta de `POST /projects/:id/spec-engine/distribution/suggest` (HITL, no persiste). */
+export interface SuggestSpecDistributionResponse {
+  suggested: SystemSpecDistribution;
+  rationale: string;
 }
 
 /** Extrae un mensaje legible del cuerpo de error de Nest (`message` string o lista). */
@@ -363,6 +372,20 @@ export async function patchSpecDistribution(
     "No se pudo guardar la configuración de ediciones",
   );
   return body as unknown as SpecDistributionResponse;
+}
+
+/** Sugiere con IA la separación de ediciones (`scopeCriteria` + `extensionPoints`) desde Paso 0 / BRD. */
+export async function suggestSpecDistribution(
+  projectId: string,
+  payload: { preset?: DistributionPreset; instructions?: string } = {},
+  signal?: AbortSignal,
+): Promise<SuggestSpecDistributionResponse> {
+  const body = await request(
+    `/projects/${projectId}/spec-engine/distribution/suggest`,
+    postJson(payload, signal),
+    "No se pudo generar la sugerencia de ediciones con IA",
+  );
+  return body as unknown as SuggestSpecDistributionResponse;
 }
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);

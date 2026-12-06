@@ -1,10 +1,11 @@
 import type { PagField } from "../project-architecture-graph.js";
-import type {
-  CompilationMode,
-  DistributionPreset,
-  NodeEditionPatch,
-  SystemSpecDistribution,
-  SystemSpecEdition,
+import {
+  systemSpecDistributionSchema,
+  type CompilationMode,
+  type DistributionPreset,
+  type NodeEditionPatch,
+  type SystemSpecDistribution,
+  type SystemSpecEdition,
 } from "./distribution.schema.js";
 import type { SystemSpecGraph } from "./system-spec-graph.schema.js";
 
@@ -62,6 +63,7 @@ export const DISTRIBUTION_PRESETS: Record<DistributionPreset, SystemSpecDistribu
         license: "Apache-2.0",
         extends: [],
         description: "Núcleo abierto funcional y autocontenido.",
+        scopeCriteria: "Autenticación base, entidades y flujos principales del dominio, API REST/CLI y despliegue self-hosted.",
       },
       {
         id: "commercial",
@@ -69,6 +71,7 @@ export const DISTRIBUTION_PRESETS: Record<DistributionPreset, SystemSpecDistribu
         license: "Proprietary",
         extends: ["oss-core"],
         description: "Capacidades avanzadas y operación empresarial sobre el núcleo abierto.",
+        scopeCriteria: "SSO/SAML, multi-tenant avanzado, RBAC granular, auditoría forense, facturación/billing, analítica y conectores enterprise.",
       },
     ],
     extensionPoints: [],
@@ -939,4 +942,70 @@ export function summarizeSpecNodesForDistribution(spec: SystemSpecGraph): Distri
       edition: a.edition ?? null,
     })),
   };
+}
+
+/** Resumen vacío para el modo pre-MDD (Paso 0 / antes de compilar `SystemSpecGraph`). */
+export function emptyDistributionNodesSummary(): DistributionNodesSummary {
+  return {
+    services: [],
+    entities: [],
+    entityFields: [],
+    endpoints: [],
+    screens: [],
+    invariants: [],
+    rbacRules: [],
+    envVars: [],
+    infraServices: [],
+    packages: [],
+    adrs: [],
+    actors: [],
+  };
+}
+
+/**
+ * Extrae `distributionDraft` validado desde `Stage.shortTermContext` (borrador pre-MDD configurado en Paso 0).
+ */
+export function extractDistributionDraftFromShortTermContext(
+  shortTermContext: unknown,
+): SystemSpecDistribution | null {
+  if (!shortTermContext || typeof shortTermContext !== "object" || Array.isArray(shortTermContext)) {
+    return null;
+  }
+  const raw = (shortTermContext as Record<string, unknown>).distributionDraft;
+  if (!raw || typeof raw !== "object") return null;
+  const parsed = systemSpecDistributionSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * Formatea una configuración de distribución activa como bloque estructurado para inyectar
+ * en los prompts de BRD, Clarificador, Arquitecto V2 y Auditor V2. Devuelve `""` si no está habilitada.
+ */
+export function formatDistributionBriefBlock(dist: SystemSpecDistribution | null | undefined): string {
+  if (!dist || !dist.enabled || dist.editions.length === 0) return "";
+  const lines: string[] = [
+    "## Configuración de Distribución Multi-Edición (definida por el usuario)",
+    `- **Edición base por defecto:** \`${dist.defaultEdition}\``,
+    "",
+    "### Ediciones y criterios de alcance",
+  ];
+  for (const ed of dist.editions) {
+    const ext = ed.extends.length > 0 ? ` (extiende: ${ed.extends.join(", ")})` : " (edición raíz)";
+    const criteria = ed.scopeCriteria?.trim() || ed.description?.trim() || "Sin criterios explícitos.";
+    const repo = ed.repoHint?.trim() ? ` · Repo: \`${ed.repoHint.trim()}\`` : "";
+    lines.push(`- **\`${ed.id}\` — ${ed.name}** [Licencia: \`${ed.license}\`]${ext}${repo}: ${criteria}`);
+  }
+  if (dist.extensionPoints.length > 0) {
+    lines.push("", "### Puntos de extensión declarados");
+    for (const xp of dist.extensionPoints) {
+      lines.push(
+        `- **\`${xp.id}\` (${xp.name})** en \`${xp.hostService}\` [\`${xp.kind}\`]: ${xp.contract}`,
+      );
+    }
+  }
+  lines.push(
+    "",
+    "Usa EXACTAMENTE estos IDs de edición y clasifica cada módulo, entidad, campo parcial, endpoint, pantalla, invariante, regla RBAC, paquete, variable de entorno, servicio infra y ADR conforme a los criterios anteriores, respetando estratificación estricta (sin dependencias base → superior).",
+  );
+  return lines.join("\n");
 }

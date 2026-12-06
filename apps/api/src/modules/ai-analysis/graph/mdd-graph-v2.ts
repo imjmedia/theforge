@@ -9,9 +9,11 @@ import {
   collectImplementationReadinessGaps,
   compileSystemSpecBundle,
   evaluateSystemSpecSemaphore,
+  formatDistributionBriefBlock,
   systemSpecGraphSchema,
   systemSpecGraphToPag,
   validateSystemSpecGraph,
+  type SystemSpecDistribution,
   type SystemSpecGraph,
 } from "@theforge/shared-types";
 import { readFileSync, existsSync } from "node:fs";
@@ -178,6 +180,8 @@ export const MddV2StateAnnotation = Annotation.Root({
   brdContent: Annotation<string | undefined>(),
   /** Bloque formateado de patrones SSOT marcados con [X] para inyectar a clarifier/architect/auditor. */
   governancePatternsBlock: Annotation<string | undefined>(),
+  /** Configuración de distribución multi-edición predefinida en Paso 0 (o ya activa en el grafo). */
+  distributionHint: Annotation<SystemSpecDistribution | undefined>(),
   /** IDs de patrones SSOT marcados con [X] (p. ej. `outbox-pattern`, `circuit-breaker`). */
   activePatternIds: Annotation<string[] | undefined>(),
   /** Nombre del proyecto: se inyecta de forma determinista en `SystemSpecGraph.projectName` (no lo decide el LLM). */
@@ -247,6 +251,8 @@ function describeLlmFailure(label: string, budgetMs: number, res: LlmFailure): s
 
 function briefOf(state: MddV2State): string {
   const parts: string[] = [];
+  const distBlock = formatDistributionBriefBlock(state.distributionHint);
+  if (distBlock) parts.push(distBlock);
   const gov = state.governancePatternsBlock?.trim();
   if (gov) parts.push(`## Patrones SSOT activos\n${gov}`);
   const brd = state.brdContent?.trim();
@@ -474,6 +480,7 @@ export function createMddGraphV2(options: MddGraphV2Options) {
     const startedAt = clock();
     const briefText = briefOf(state);
     const includeDistribution =
+      state.distributionHint?.enabled === true ||
       state.systemSpecGraph?.distribution?.enabled === true ||
       detectMultiEditionIntent(`${briefText}\n${state.clarifiedScope ?? ""}`);
     const baseMessages = [
@@ -555,9 +562,28 @@ export function createMddGraphV2(options: MddGraphV2Options) {
     start("deterministic_compiler");
     const rawSpec = state.systemSpecGraph;
     if (!rawSpec) return {};
-    const spec = ensureHighSecurityAuditFieldsInSpec(
+    let spec = ensureHighSecurityAuditFieldsInSpec(
       ensureOutboxInSpecIfActive(rawSpec, state.activePatternIds),
     );
+    // Preservar `scopeCriteria` definidos por el usuario en Paso 0 si el arquitecto omitió el texto.
+    if (state.distributionHint?.enabled && spec.distribution?.enabled) {
+      const hintById = new Map(state.distributionHint.editions.map((e) => [e.id, e]));
+      spec = {
+        ...spec,
+        distribution: {
+          ...spec.distribution,
+          editions: spec.distribution.editions.map((ed) => {
+            const hint = hintById.get(ed.id);
+            if (!hint) return ed;
+            return {
+              ...ed,
+              ...(ed.scopeCriteria?.trim() ? {} : hint.scopeCriteria ? { scopeCriteria: hint.scopeCriteria } : {}),
+              ...(ed.repoHint?.trim() ? {} : hint.repoHint ? { repoHint: hint.repoHint } : {}),
+            };
+          }),
+        },
+      };
+    }
     const bundle = compileSystemSpecBundle(spec);
     const verdict = evaluateSystemSpecSemaphore(spec);
     return {

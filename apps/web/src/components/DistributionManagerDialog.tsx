@@ -3,7 +3,7 @@
  * y asignar etiquetas `edition` a nodos/campos del `SystemSpecGraph` de forma determinista (0 LLM).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, AlertTriangle, Layers, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { AlertCircle, AlertTriangle, Layers, Loader2, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import {
   createDistributionFromPreset,
   type DistributionNodesSummary,
@@ -28,6 +28,7 @@ import {
   SpecEngineApiError,
   fetchSpecDistribution,
   patchSpecDistribution,
+  suggestSpecDistribution,
   type SpecDistributionResponse,
 } from "@/utils/specEngineMigrationApi";
 import { cn } from "@/lib/utils";
@@ -72,6 +73,8 @@ export function DistributionManagerDialog({
 }: DistributionManagerDialogProps) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggestionRationale, setSuggestionRationale] = useState<string | null>(null);
   const [data, setData] = useState<SpecDistributionResponse | null>(null);
   const [distribution, setDistribution] = useState<SystemSpecDistribution | null>(null);
   const [nodeEditions, setNodeEditions] = useState<NodeEditionPatch>({});
@@ -88,6 +91,7 @@ export function DistributionManagerDialog({
     setError(null);
     setValidationErrors([]);
     setConflict(false);
+    setSuggestionRationale(null);
     try {
       const res = await fetchSpecDistribution(projectId);
       setData(res);
@@ -108,6 +112,24 @@ export function DistributionManagerDialog({
     setDistribution(createDistributionFromPreset(preset));
     setValidationErrors([]);
     setError(null);
+    setSuggestionRationale(null);
+  };
+
+  const handleSuggestWithAi = async () => {
+    if (!projectId) return;
+    setSuggesting(true);
+    setError(null);
+    setValidationErrors([]);
+    try {
+      const res = await suggestSpecDistribution(projectId, { preset: "open-core" });
+      setDistribution(res.suggested);
+      setSuggestionRationale(res.rationale);
+      setActiveTab("editions");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo sugerir la división con IA.");
+    } finally {
+      setSuggesting(false);
+    }
   };
 
   const toggleEnabled = (enabled: boolean) => {
@@ -225,6 +247,7 @@ export function DistributionManagerDialog({
     setError(null);
     setValidationErrors([]);
     setConflict(false);
+    setSuggestionRationale(null);
     try {
       const res = await patchSpecDistribution(projectId, {
         expectedUpdatedAt: data.stageUpdatedAt,
@@ -255,6 +278,7 @@ export function DistributionManagerDialog({
   };
 
   const isEnabled = distribution?.enabled === true;
+  const hasGraph = data?.hasGraph !== false;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -323,29 +347,61 @@ export function DistributionManagerDialog({
                 />
                 Habilitar compilación por ediciones en este proyecto
               </label>
-              {isEnabled ? (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] text-[var(--muted-foreground)]">Preset:</span>
-                  {(
-                    [
-                      { id: "open-core", label: "Open Core" },
-                      { id: "freemium", label: "Freemium" },
-                      { id: "custom", label: "Personalizado" },
-                    ] as const
-                  ).map((p) => (
-                    <Button
-                      key={p.id}
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => applyPreset(p.id)}
-                    >
-                      {p.label}
-                    </Button>
-                  ))}
-                </div>
-              ) : null}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={suggesting || saving}
+                  onClick={() => void handleSuggestWithAi()}
+                  title="Analiza Paso 0 / Benchmark y BRD con IA para proponer qué va a Open Core y qué va a Comercial"
+                >
+                  {suggesting ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+                  ) : (
+                    <Sparkles className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                  )}
+                  {suggesting ? "Analizando…" : "Sugerir división con IA"}
+                </Button>
+                {isEnabled ? (
+                  <>
+                    <span className="text-[11px] text-[var(--muted-foreground)]">Preset:</span>
+                    {(
+                      [
+                        { id: "open-core", label: "Open Core" },
+                        { id: "freemium", label: "Freemium" },
+                        { id: "custom", label: "Personalizado" },
+                      ] as const
+                    ).map((p) => (
+                      <Button
+                        key={p.id}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => applyPreset(p.id)}
+                      >
+                        {p.label}
+                      </Button>
+                    ))}
+                  </>
+                ) : null}
+              </div>
             </div>
+
+            {suggestionRationale ? (
+              <div className="rounded-md border border-[var(--primary)]/30 bg-[color-mix(in_oklch,var(--primary)_8%,var(--card))] p-2.5 text-xs text-[var(--foreground)]">
+                <span className="font-semibold">Propuesta IA: </span>
+                {suggestionRationale} — Revisa/ajusta los criterios y pulsa guardar para aplicarla.
+              </div>
+            ) : null}
+
+            {!hasGraph && isEnabled ? (
+              <p className="rounded-md bg-[var(--muted)]/40 px-3 py-2 text-xs text-[var(--muted-foreground)]">
+                <strong>Modo Paso 0 (pre-MDD):</strong> define aquí tus ediciones y qué capacidades entran en cada una.
+                Al generar el BRD y el MDD, el Arquitecto V2 clasificará los módulos, entidades, endpoints y variables
+                siguiendo estos criterios; después podrás ajustar nodo por nodo.
+              </p>
+            ) : null}
 
             {isEnabled && distribution ? (
               <>
@@ -364,15 +420,21 @@ export function DistributionManagerDialog({
                   </button>
                   <button
                     type="button"
+                    disabled={!hasGraph}
                     onClick={() => setActiveTab("nodes")}
+                    title={
+                      hasGraph
+                        ? "Asigna cada módulo, entidad, campo, endpoint o variable a una edición"
+                        : "Disponible después de generar el MDD (SystemSpecGraph)"
+                    }
                     className={cn(
-                      "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+                      "rounded-md px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45",
                       activeTab === "nodes"
                         ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
                         : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]",
                     )}
                   >
-                    Asignación de Nodos
+                    Asignación de Nodos {!hasGraph ? "(tras MDD)" : ""}
                   </button>
                 </div>
 
@@ -449,6 +511,23 @@ export function DistributionManagerDialog({
                               >
                                 <Trash2 className="h-3.5 w-3.5" aria-hidden />
                               </Button>
+                            </div>
+                            <div className="sm:col-span-12">
+                              <label className="text-[10px] text-[var(--muted-foreground)]">
+                                Qué entra en esta edición (criterios para BRD y Arquitecto V2)
+                              </label>
+                              <textarea
+                                value={ed.scopeCriteria ?? ""}
+                                onChange={(e) => updateEdition(idx, { scopeCriteria: e.target.value })}
+                                rows={2}
+                                aria-label={`Qué entra en edición ${idx + 1}`}
+                                placeholder={
+                                  idx === 0
+                                    ? "Ej. Auth básica, CRUD principal, API REST, despliegue self-hosted…"
+                                    : "Ej. SSO/SAML, multi-tenant avanzado, auditoría forense, billing Stripe…"
+                                }
+                                className="mt-0.5 w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs text-[var(--foreground)] outline-none focus:ring-2 focus:ring-[var(--ring)]"
+                              />
                             </div>
                           </div>
                         ))}
@@ -646,10 +725,12 @@ export function DistributionManagerDialog({
             {saving ? (
               <>
                 <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
-                Validando y recompilando…
+                {hasGraph ? "Validando y recompilando…" : "Guardando borrador…"}
               </>
-            ) : (
+            ) : hasGraph ? (
               "Guardar y recompilar"
+            ) : (
+              "Guardar borrador de ediciones"
             )}
           </Button>
         </DialogFooter>

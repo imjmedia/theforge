@@ -5,6 +5,9 @@ import {
   createDistributionFromPreset,
   DistributionNotEnabledError,
   EditionCycleError,
+  emptyDistributionNodesSummary,
+  extractDistributionDraftFromShortTermContext,
+  formatDistributionBriefBlock,
   projectSystemSpecForEdition,
   resolveEditionClosure,
   summarizeSpecNodesForDistribution,
@@ -479,5 +482,20 @@ describe("SystemSpecGraph — distribución y compilación condicional (SPLE)", 
     assert.ok(p1.spec.entities.length > 0 && p2.spec.entities.length > p1.spec.entities.length);
     assert.equal(p3.spec.entities.length, 50);
     assert.ok(elapsed < 200, `Proyección/validación demasiado lenta: ${elapsed.toFixed(2)} ms`);
+  });
+
+  it("Paso 0 pre-MDD: formatDistributionBriefBlock y extractDistributionDraftFromShortTermContext", () => {
+    const preset = createDistributionFromPreset("open-core");
+    assert.ok(preset.editions[0]!.scopeCriteria);
+    const block = formatDistributionBriefBlock(preset);
+    assert.match(block, /oss-core/);
+    assert.match(block, /Apache-2\.0/);
+    assert.match(block, /commercial/);
+    assert.equal(formatDistributionBriefBlock({ ...preset, enabled: false }), "");
+
+    const extracted = extractDistributionDraftFromShortTermContext({ distributionDraft: preset });
+    assert.equal(extracted?.defaultEdition, "oss-core");
+    assert.equal(extractDistributionDraftFromShortTermContext({}), null);
+    assert.equal(emptyDistributionNodesSummary().entities.length, 0);
   });
 });
