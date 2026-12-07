@@ -145,22 +145,26 @@ export async function downloadRepoHandoffFromApi(
   return { ok: true };
 }
 
-export type WorkshopZipStrategy = "v2-handoff" | "governance-handoff" | "documents";
+export type WorkshopZipStrategy = "governance-handoff" | "documents";
 
-/** Decide qué ZIP baja el header. En V2 el handoff compilado no depende de la gobernanza. */
+/**
+ * Decide qué ZIP baja el botón de descarga del header.
+ * En V2 siempre descarga el ZIP de documentos (omitiendo `blueprint.md`),
+ * porque el handoff ejecutable + selección de edición vive en el wizard «Llevar al repo».
+ */
 export function resolveWorkshopZipStrategy(input: {
   projectId: string | null | undefined;
   hasAgentGovernance: boolean;
   specEngineVersion?: string | null;
 }): WorkshopZipStrategy {
   if (!input.projectId?.trim()) return "documents";
-  if (input.specEngineVersion === "V2") return "v2-handoff";
+  if (input.specEngineVersion === "V2") return "documents";
   return input.hasAgentGovernance ? "governance-handoff" : "documents";
 }
 
 /**
- * Descarga del header Workshop: en V2 siempre el handoff compilado `minimal-executable`;
- * en otros motores, handoff completo (spec-kit + gobernanza + docs/sdd) cuando hay gobernanza; si falla el API, fallback client-side; sin gobernanza, solo documentos planos.
+ * Descarga del header Workshop: en V2 descarga el ZIP de documentos (sin `blueprint.md`);
+ * en V1, handoff completo (spec-kit + gobernanza + docs/sdd) cuando hay gobernanza; si falla el API, fallback client-side; sin gobernanza, solo documentos planos.
  */
 export async function downloadWorkshopProjectZip(
   options: DownloadWorkshopProjectZipOptions,
@@ -168,20 +172,11 @@ export async function downloadWorkshopProjectZip(
   const pid = options.projectId?.trim();
   const name = options.projectName || "Workshop";
 
-  // V2: el handoff `minimal-executable` se compila desde el grafo (schema.sql, openapi,
-  // AGENTS.md, .env.example, tasks) y no necesita gobernanza generada. Antes, sin ella, el
-  // botón caía al ZIP plano de .md sin contratos. Si falla, se informa en vez de degradar.
   const strategy = resolveWorkshopZipStrategy({
     projectId: pid,
     hasAgentGovernance: options.hasAgentGovernance,
     specEngineVersion: options.specEngineVersion,
   });
-
-  if (pid && strategy === "v2-handoff") {
-    const apiResult = await downloadRepoHandoffFromApi(pid, name, "minimal-executable");
-    if (apiResult.ok) return { ok: true, kind: "repo-handoff" };
-    return { ok: false, kind: "none", error: apiResult.error };
-  }
 
   if (pid && strategy === "governance-handoff") {
     const apiResult = await downloadRepoHandoffFromApi(pid, name);

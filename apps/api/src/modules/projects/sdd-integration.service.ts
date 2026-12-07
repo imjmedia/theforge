@@ -334,17 +334,24 @@ export class SddIntegrationService {
     const stage = pickPrimaryStage(project.stages);
     await this.assertCascadeAccuracyHardGate(project, stage);
     const resolved = this.validateEditionExportArgs(project, stage, opts?.edition, opts?.mode);
-    if (resolved.edition) {
+    const isV2 =
+      (project as { specEngineVersion?: SpecEngineVersion }).specEngineVersion === "V2";
+    if (resolved.edition || isV2) {
       return {
         featureDir: specKitFeatureDir(stage?.ordinal ?? 1, project.name),
         projectName: project.name,
-        edition: resolved.edition,
-        license: resolved.license,
-        compilationMode: resolved.mode,
-        files: buildMinimalRepoHandoffExport(project, stage, {
-          edition: resolved.edition,
-          mode: resolved.mode,
-        }),
+        ...(resolved.edition
+          ? {
+              edition: resolved.edition,
+              license: resolved.license,
+              compilationMode: resolved.mode,
+            }
+          : {}),
+        files: buildMinimalRepoHandoffExport(
+          project,
+          stage,
+          resolved.edition ? { edition: resolved.edition, mode: resolved.mode } : undefined,
+        ),
       };
     }
     return {

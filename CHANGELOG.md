@@ -4,6 +4,20 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+## [v2.4.1] — 2026-12-07
+
+### Changed — Alineación a V2 de botones de descarga y «Llevar al repo» en el header del Workshop
+
+- **Botón «Descargar documentos» (`apps/web`):**
+  - `resolveWorkshopZipStrategy` (`downloadRepoHandoff.ts`) retorna `"documents"` en proyectos V2 para descargar el ZIP de documentos del proyecto (omitiendo `blueprint.md` obsoleto) en lugar de duplicar el `repo-handoff` sin selector de edición.
+  - `WorkshopDownloadZipButton` recibe `specEngineVersion` y muestra tooltip/etiqueta acordes a V2.
+- **Botón «Llevar al repo» / iniciar desarrollo (`apps/web`):**
+  - `WorkshopExportSddButton` recibe `specEngineVersion` y en V2 muestra *"Llevar al repo (iniciar desarrollo)"*.
+  - `WorkshopHeaderBar` propaga `project?.specEngineVersion` a ambos botones y `WorkshopView` abre directamente `LlevarAlRepoWizardDialog` (perfil `minimal-executable`, gate SDD y selector de edición `cumulative`/`delta` cuando `distribution.enabled === true`), conservando el comportamiento V1 intacto.
+- **Backend `GET :id/export/sdd-bundle` (`apps/api`):**
+  - `SddIntegrationService.getExportBundle` usa `buildMinimalRepoHandoffExport` también para proyectos V2 sin parámetro `edition`, evitando emitir bundles `spec-kit` V1 con `blueprint.md` obsoleto.
+- **Pruebas:** actualización de casos en `resolveWorkshopZipStrategy.spec.ts`.
+
 ## [v2.4.0] — 2026-12-05
 
 ### Added — Recalibración salarial 2026 por rol, edición manual e investigación real con IA (HITL)

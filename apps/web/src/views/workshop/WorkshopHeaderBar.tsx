@@ -57,6 +57,7 @@ export interface WorkshopHeaderBarProps {
 }
 
 function WorkshopHeaderActions({
+  specEngineVersion,
   hasAgentGovernance,
   onDownloadZip,
   exportSddDisabled,
@@ -65,10 +66,11 @@ function WorkshopHeaderActions({
 }: Pick<
   WorkshopHeaderBarProps,
   "hasAgentGovernance" | "onDownloadZip" | "exportSddDisabled" | "onExportSdd" | "onOpenHelp"
->) {
+> & { specEngineVersion?: string | null }) {
   return (
     <>
       <WorkshopDownloadZipButton
+        specEngineVersion={specEngineVersion}
         hasAgentGovernance={hasAgentGovernance}
         onClick={() => {
           void onDownloadZip();
@@ -76,6 +78,7 @@ function WorkshopHeaderActions({
       />
 
       <WorkshopExportSddButton
+        specEngineVersion={specEngineVersion}
         disabled={exportSddDisabled}
         onClick={() => {
           void onExportSdd();
@@ -377,6 +380,7 @@ export function WorkshopHeaderBar({
               </Tooltip>
 
               <WorkshopHeaderActions
+                specEngineVersion={project?.specEngineVersion}
                 hasAgentGovernance={hasAgentGovernance}
                 onDownloadZip={onDownloadZip}
                 exportSddDisabled={exportSddDisabled}
@@ -389,6 +393,7 @@ export function WorkshopHeaderBar({
           <TooltipProvider delayDuration={280}>
             <div className="flex min-w-0 flex-nowrap items-center justify-end gap-1.5 sm:justify-self-end">
               <WorkshopHeaderActions
+                specEngineVersion={project?.specEngineVersion}
                 hasAgentGovernance={hasAgentGovernance}
                 onDownloadZip={onDownloadZip}
                 exportSddDisabled={exportSddDisabled}

@@ -3,17 +3,17 @@ import { describe, it } from "node:test";
 import { resolveWorkshopZipStrategy } from "./downloadRepoHandoff.js";
 
 describe("resolveWorkshopZipStrategy", () => {
-  it("V2 sin gobernanza usa el handoff compilado, no el ZIP plano", () => {
+  it("V2 sin gobernanza descarga documentos (el handoff ejecutable va por Llevar al repo)", () => {
     assert.equal(
       resolveWorkshopZipStrategy({ projectId: "p1", hasAgentGovernance: false, specEngineVersion: "V2" }),
-      "v2-handoff",
+      "documents",
     );
   });
 
-  it("V2 con gobernanza también usa el handoff compilado", () => {
+  it("V2 con gobernanza también descarga documentos (sin duplicar handoff ni saltarse ediciones)", () => {
     assert.equal(
       resolveWorkshopZipStrategy({ projectId: "p1", hasAgentGovernance: true, specEngineVersion: "V2" }),
-      "v2-handoff",
+      "documents",
     );
   });
 

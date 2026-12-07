@@ -56,6 +56,7 @@ import { type WorkshopComplexityTier } from "../utils/workshopDocToolbar";
 import { WorkshopHeaderBar } from "./workshop/WorkshopHeaderBar";
 import { WorkshopDocPanel } from "./workshop/WorkshopDocPanel";
 import { WorkshopModals } from "./workshop/WorkshopModals";
+import { LlevarAlRepoWizardDialog } from "../components/LlevarAlRepoWizardDialog";
 import { WorkshopDocPanelContent } from "./workshop/WorkshopDocPanelContent";
 import { useWorkshopDocPanelProps } from "./workshop/useWorkshopDocPanelProps";
 import { useWorkshopDocToolbarProps } from "./workshop/useWorkshopDocToolbarProps";
@@ -1456,6 +1457,7 @@ export default function WorkshopView({
   const [clarifySpecDialogOpen, setClarifySpecDialogOpen] = useState(false);
   const [aemGenerateDialogOpen, setAemGenerateDialogOpen] = useState(false);
   const [showStageModal, setShowStageModal] = useState(false);
+  const [showLlevarAlRepoModal, setShowLlevarAlRepoModal] = useState(false);
   const initialPanelSetForProject = useRef<string | null>(null);
   /** Flujo legacy: descripción y respuestas locales antes de enviar */
   const [legacyDescriptionInput, setLegacyDescriptionInput] = useState("");
@@ -2196,7 +2198,12 @@ export default function WorkshopView({
   ]);
 
   const handleExportSdd = useCallback(async () => {
-    if (!projectId || !workshopSpecKitInput) return;
+    if (!projectId) return;
+    if (project?.specEngineVersion === "V2") {
+      setShowLlevarAlRepoModal(true);
+      return;
+    }
+    if (!workshopSpecKitInput) return;
     const name = projectName ?? project?.name ?? "Workshop";
     try {
       const apiResult = await downloadSpecKitBundleFromApi(projectId, name);
@@ -2215,7 +2222,14 @@ export default function WorkshopView({
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error al exportar bundle SDD.");
     }
-  }, [projectId, projectName, project?.name, workshopSpecKitInput, setError]);
+  }, [
+    projectId,
+    projectName,
+    project?.name,
+    project?.specEngineVersion,
+    workshopSpecKitInput,
+    setError,
+  ]);
 
   const workshopModalsProps = useWorkshopModalsProps({
     projectId,
@@ -2862,6 +2876,19 @@ export default function WorkshopView({
         modals={
           <>
             <WorkshopModals {...workshopModalsProps} />
+            {projectId ? (
+              <LlevarAlRepoWizardDialog
+                open={showLlevarAlRepoModal}
+                onOpenChange={setShowLlevarAlRepoModal}
+                projectId={projectId}
+                projectName={projectName ?? project?.name ?? "Workshop"}
+                hasAgentGovernance={hasAgentGovernance}
+                hasMdd={Boolean(effectiveMddTrimmed)}
+                specEngineVersion={project?.specEngineVersion}
+                onError={(msg) => setError(msg)}
+                onSuccess={(msg) => setError(msg)}
+              />
+            ) : null}
             {specEngineMigrating && project?.activeSpecEngineMigration ? (
               <EngineMigrationLockOverlay
                 activeMigration={project.activeSpecEngineMigration}
