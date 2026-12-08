@@ -18,8 +18,11 @@ import type {
   ReportDocumentationGapResponse,
 } from "@theforge/shared-types";
 import {
+  evaluateSystemSpecSemaphore,
   rejectDocumentationGapBodySchema,
   reportDocumentationGapBodySchema,
+  systemSpecGraphSchema,
+  validateSystemSpecGraph,
 } from "@theforge/shared-types";
 import { PrismaService } from "../../prisma/prisma.service.js";
 import { getRequestUserId } from "../../common/request-user.store.js";
@@ -432,15 +435,38 @@ export class DocumentationGapService {
       take: 50,
     });
 
-    const stageRow = await this.prisma.stage.findUnique({
-      where: { id: stageId },
-      select: { shortTermContext: true, mddContent: true },
-    });
-    const snapshotGate = readDeliveryGateSnapshot(stageRow?.shortTermContext);
-    const mddRaw = (stageRow?.mddContent ?? "").trim();
-    const mddDeliveryGate =
-      snapshotGate ??
-      (mddRaw.length > 80 ? await evaluateMddDeliveryGatePrepared(mddRaw) : null);
+    const [stageRow, projectRow] = await Promise.all([
+      this.prisma.stage.findUnique({
+        where: { id: stageId },
+        select: { shortTermContext: true, mddContent: true, systemSpecGraph: true },
+      }),
+      this.prisma.project.findUnique({
+        where: { id: projectId },
+        select: { specEngineVersion: true, complexity: true },
+      }),
+    ]);
+
+    let mddDeliveryGate: DocumentationGapListResponse["mddDeliveryGate"] =
+      readDeliveryGateSnapshot(stageRow?.shortTermContext);
+    if (projectRow?.specEngineVersion === "V2" && stageRow?.systemSpecGraph != null) {
+      const parsedSpec = systemSpecGraphSchema.safeParse(stageRow.systemSpecGraph);
+      if (parsedSpec.success) {
+        const validation = validateSystemSpecGraph(parsedSpec.data);
+        const verdict = evaluateSystemSpecSemaphore(parsedSpec.data, {
+          profile: projectRow.complexity ?? "HIGH",
+          source: "persisted",
+        });
+        mddDeliveryGate = {
+          ok: validation.ok,
+          score: verdict.components.mddQuality,
+          blockers: validation.ok ? [] : validation.errors,
+          warnings: validation.warnings ?? [],
+        };
+      }
+    } else if (!mddDeliveryGate) {
+      const mddRaw = (stageRow?.mddContent ?? "").trim();
+      mddDeliveryGate = mddRaw.length > 80 ? await evaluateMddDeliveryGatePrepared(mddRaw) : null;
+    }
 
     return { gaps: rows.map((row) => this.toGapResponse(row)), mddDeliveryGate };
   }

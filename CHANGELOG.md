@@ -4,6 +4,17 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+## [v2.4.2] — 2026-12-07
+
+### Fixed — Gate MDD V2 en «Cambios pendientes» y propagación de instrucciones de chat al grafo V2
+
+- **Gate MDD determinista V2 en «Cambios pendientes» (`apps/api`):**
+  - `DocumentationGapService.listGaps` evalúa `stage.systemSpecGraph` con `validateSystemSpecGraph` + `evaluateSystemSpecSemaphore` cuando `project.specEngineVersion === "V2"`, evitando mostrar falsos bloqueos por snapshots V1 obsoletos (`Gate MDD bloqueado (92/100)` / secciones faltantes) guardados en `stage.shortTermContext`.
+- **Chat MDD en V2 con instrucciones del usuario (`apps/api`):**
+  - `AiAnalysisService.runMddManagerStream` propaga `initialMessage` (`userInstruction`) y el `existingSystemSpecGraph` de la etapa a `runMddPipelineStreamV2`.
+  - `createMddGraphV2` (`mdd-graph-v2.ts`) inyecta la instrucción directa del usuario con prioridad máxima y, al refinar un grafo existente, omite el clarificador LLM y pasa el `SystemSpecGraph` actual al arquitecto como base a modificar sin perder detalles técnicos ni provocar regresiones.
+- **Pruebas:** nuevos casos de regresión en `documentation-gap.service.spec.ts` y `mdd-graph-v2.spec.ts`.
+
 ## [v2.4.1] — 2026-12-07
 
 ### Changed — Alineación a V2 de botones de descarga y «Llevar al repo» en el header del Workshop

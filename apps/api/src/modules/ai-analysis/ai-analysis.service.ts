@@ -1360,6 +1360,7 @@ export class AiAnalysisService {
     stageId: string | null | undefined,
     signal: AbortSignal | undefined,
     clientMddContent?: string,
+    userInstruction?: string,
   ): AsyncGenerator<StreamProgressEvent, void, undefined> {
     try {
       const p = await this.prisma.project.findUnique({
@@ -1422,6 +1423,8 @@ export class AiAnalysisService {
           distributionHint,
           activePatternIds: activePatternIds.length > 0 ? activePatternIds : undefined,
           projectName: p.name?.trim() || undefined,
+          userInstruction: userInstruction?.trim() || undefined,
+          existingSystemSpecGraph: existingParsedSpec?.success ? existingParsedSpec.data : undefined,
           autonomous: true,
         },
         {
@@ -1753,7 +1756,14 @@ export class AiAnalysisService {
       .findUnique({ where: { id: projectId }, select: { specEngineVersion: true } })
       .catch(() => null);
     if (engine?.specEngineVersion === "V2") {
-      for await (const ev of this.runMddPipelineStreamV2(dbgaContent, projectId, stageIdFromClient, signal, initialMddDraft)) {
+      for await (const ev of this.runMddPipelineStreamV2(
+        dbgaContent,
+        projectId,
+        stageIdFromClient,
+        signal,
+        initialMddDraft,
+        initialMessage,
+      )) {
         // `persistedOnServer` lo fija solo `runGuardedMddStream` cuando el persist fue ok/unchanged.
         yield ev as StreamMddManagerEvent;
       }

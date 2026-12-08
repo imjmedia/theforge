@@ -446,4 +446,39 @@ describe("createMddGraphV2 — patrones SSOT y red de seguridad Outbox", () => {
     assert.equal(multiPrompt.includes('"edition"'), true);
     assert.match(multiPrompt, /Reglas de Distribución Multi-Edición/);
   });
+
+  it("propaga userInstruction y existingSystemSpecGraph al arquitecto y omite llamada LLM del clarificador", async () => {
+    const architectHumanPrompts: string[] = [];
+    let clarifierCalled = false;
+    const llm = {
+      invoke: async (messages: Array<{ content: unknown }>) => {
+        const sys = String(messages[0]?.content ?? "");
+        const human = String(messages[1]?.content ?? "");
+        if (sys.includes("Clarificador")) {
+          clarifierCalled = true;
+          return new AIMessage(JSON.stringify({ needsInput: false, questions: [], clarifiedScope: "ok" }));
+        }
+        if (sys.includes("Auditor de Dominio")) {
+          return new AIMessage(JSON.stringify({ summary: "ok", gaps: [] }));
+        }
+        architectHumanPrompts.push(human);
+        return new AIMessage(JSON.stringify(validSpec));
+      },
+    } as unknown as InvokableLlm;
+
+    const existing = systemSpecGraphSchema.parse(validSpec);
+    const out = await createMddGraphV2({ llm }).invoke({
+      dbgaContent: "brief original",
+      userInstruction: "En Membership usa @@unique([tenant_id, user_id]) en vez de @@index",
+      existingSystemSpecGraph: existing,
+      autonomous: true,
+    });
+
+    assert.equal(clarifierCalled, false, "no debe invocar el LLM del clarificador al refinar un grafo existente");
+    assert.equal(architectHumanPrompts.length, 1);
+    assert.match(architectHumanPrompts[0]!, /Instrucción directa del usuario/);
+    assert.match(architectHumanPrompts[0]!, /@@unique\(\[tenant_id, user_id\]\)/);
+    assert.match(architectHumanPrompts[0]!, /SystemSpecGraph actual \(base a modificar\)/);
+    assert.ok(out.systemSpecGraph);
+  });
 });

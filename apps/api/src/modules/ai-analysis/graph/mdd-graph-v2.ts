@@ -186,6 +186,10 @@ export const MddV2StateAnnotation = Annotation.Root({
   activePatternIds: Annotation<string[] | undefined>(),
   /** Nombre del proyecto: se inyecta de forma determinista en `SystemSpecGraph.projectName` (no lo decide el LLM). */
   projectName: Annotation<string | undefined>(),
+  /** Instrucción directa enviada por el usuario en el chat MDD para ajustar/corregir el grafo. */
+  userInstruction: Annotation<string | undefined>(),
+  /** Grafo V2 ya persistido en la etapa: base a modificar cuando el usuario pide ajustes por chat. */
+  existingSystemSpecGraph: Annotation<SystemSpecGraph | undefined>(),
   autonomous: Annotation<boolean | undefined>(),
   skipAuditor: Annotation<boolean | undefined>(),
   clarifiedScope: Annotation<string | undefined>(),
@@ -251,6 +255,12 @@ function describeLlmFailure(label: string, budgetMs: number, res: LlmFailure): s
 
 function briefOf(state: MddV2State): string {
   const parts: string[] = [];
+  const userInst = state.userInstruction?.trim();
+  if (userInst) {
+    parts.push(
+      `## Instrucción directa del usuario (PRIORIDAD MÁXIMA)\nAplica exactamente estos cambios y correcciones sobre el grafo de especificación, preservando todo lo demás que no contradiga esta instrucción:\n${userInst}`,
+    );
+  }
   const distBlock = formatDistributionBriefBlock(state.distributionHint);
   if (distBlock) parts.push(distBlock);
   const gov = state.governancePatternsBlock?.trim();
@@ -445,6 +455,12 @@ export function createMddGraphV2(options: MddGraphV2Options) {
 
   const clarifier = async (state: MddV2State): Promise<Partial<MddV2State>> => {
     start("clarifier");
+    // Cuando el usuario envía una instrucción directa sobre un grafo V2 ya existente,
+    // no re-resumimos el brief completo en el clarificador para evitar perder detalles técnicos
+    // (índices, constraints, envVars, roles) ni gastar presupuesto antes del arquitecto.
+    if (state.userInstruction?.trim() && state.existingSystemSpecGraph) {
+      return { clarifiedScope: state.userInstruction.trim() };
+    }
     const res = await invokeLlmStructured<ClarifierOutput>({
       ...invokeOverrides,
       llm: clarifierLlm,
@@ -481,12 +497,26 @@ export function createMddGraphV2(options: MddGraphV2Options) {
     const briefText = briefOf(state);
     const includeDistribution =
       state.distributionHint?.enabled === true ||
+      state.existingSystemSpecGraph?.distribution?.enabled === true ||
       state.systemSpecGraph?.distribution?.enabled === true ||
       detectMultiEditionIntent(`${briefText}\n${state.clarifiedScope ?? ""}`);
+    let existingGraphBlock = "";
+    if (state.userInstruction?.trim() && state.existingSystemSpecGraph) {
+      const serialized = JSON.stringify(state.existingSystemSpecGraph);
+      const bounded =
+        serialized.length > REPAIR_PREVIOUS_JSON_MAX_CHARS
+          ? `${serialized.slice(0, REPAIR_PREVIOUS_JSON_MAX_CHARS)}${REPAIR_TRUNCATION_MARKER}`
+          : serialized;
+      existingGraphBlock =
+        `\n\n## SystemSpecGraph actual (base a modificar)\n` +
+        `Modifica este grafo aplicando exactamente la «Instrucción directa del usuario». ` +
+        `Conserva todas las entidades, campos, restricciones, endpoints, invariantes, reglas RBAC, variables de entorno, servicios, pantallas, ADRs y distribución que no contradigan la instrucción. Devuelve el grafo COMPLETO en JSON:\n` +
+        `\`\`\`json\n${bounded}\n\`\`\``;
+    }
     const baseMessages = [
       new SystemMessage(ARCHITECT_STRUCTURED_V2_PROMPT),
       new HumanMessage(
-        `${briefText}\n\n## Alcance clarificado\n${state.clarifiedScope ?? ""}\n\n${buildSystemSpecSchemaPrompt({ includeDistribution })}`,
+        `${briefText}\n\n## Alcance clarificado\n${state.clarifiedScope ?? ""}${existingGraphBlock}\n\n${buildSystemSpecSchemaPrompt({ includeDistribution })}`,
       ),
     ];
     // El primer intento (con su reparación de esquema) no puede consumir todo el nodo: reserva la mitad para la
