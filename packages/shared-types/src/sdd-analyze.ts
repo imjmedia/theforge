@@ -16,6 +16,10 @@ export interface ApiConformanceResult {
 export interface SddArtifactPresence {
   present: boolean;
   wordCount: number;
+  /** V2: el entregable no existe en el motor (p. ej. Blueprint, Flujos); no cuenta como faltante. */
+  notApplicable?: boolean;
+  /** V2: vista bajo demanda (CU, HU, UX); su ausencia no es un hallazgo. */
+  optional?: boolean;
 }
 
 export interface SddSpecAnalyzeSlice {
@@ -44,6 +48,8 @@ export interface SddAgentGovernanceAnalyzeSlice {
   missingMirrorPaths?: string[];
   mddConformanceOk?: boolean;
   mddConformanceGaps?: string[];
+  /** V2: `AGENTS.md` se compila del `SystemSpecGraph`; no hay espejos `docs/sdd/` que verificar. */
+  compiledFromGraph?: boolean;
 }
 
 export interface SddAnalyzeConformance {
@@ -74,6 +80,20 @@ export interface SddAnalyzeReport {
   projectName: string;
   featureDir: string;
   semaphore: "ROJO" | "AMARILLO" | "VERDE" | null;
+  /** Motor con el que se analizó. Ausente en reportes previos (= V1). */
+  specEngine?: "V1" | "V2";
+  /** V2: resultado de `validateSystemSpecGraph` sobre el grafo persistido. */
+  systemSpec?: {
+    present: boolean;
+    valid: boolean;
+    errorCount: number;
+    warningCount: number;
+    entityCount: number;
+    endpointCount: number;
+    screenCount: number;
+    /** Calidad del grafo (0–100) según el semáforo V2. */
+    quality: number | null;
+  };
   /** Exactitud documental / tasks vs BRD (umbral 90). */
   accuracy?: SddAccuracyAnalyzeSlice;
   artifacts: {

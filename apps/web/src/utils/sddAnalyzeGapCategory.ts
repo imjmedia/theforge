@@ -1,6 +1,7 @@
 /** Visual category for cross-artifact analyze gap lines from the API. */
 export type SddGapCategory =
   | "phase0"
+  | "graph"
   | "spec"
   | "hu"
   | "tasks"
@@ -11,6 +12,7 @@ export type SddGapCategory =
 
 export function categorizeSddAnalyzeGap(gap: string): SddGapCategory {
   if (/^\[Phase0→/i.test(gap)) return "phase0";
+  if (/^\[Grafo V2/i.test(gap)) return "graph";
   if (/^\[Spec↔MDD\]/i.test(gap) || /^Spec ausente/i.test(gap) || /NEEDS CLARIFICATION/i.test(gap)) return "spec";
   if (/^\[HU↔UC\]/i.test(gap) || /Historias de usuario|Casos de uso/i.test(gap)) return "hu";
   if (/^\[Tasks\]/i.test(gap) || /^Tasks ausente/i.test(gap)) return "tasks";
@@ -22,6 +24,7 @@ export function categorizeSddAnalyzeGap(gap: string): SddGapCategory {
 
 export const SDD_GAP_CATEGORY_LABEL: Record<SddGapCategory, string> = {
   phase0: "Phase0 → BRD/Spec",
+  graph: "Grafo V2",
   spec: "Spec / MDD",
   hu: "HU / UC",
   tasks: "Tasks",
