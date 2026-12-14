@@ -4,6 +4,16 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Fixed — «Analizar consistencia SDD» evaluaba proyectos V2 con reglas de V1
+
+- **Análisis SDD por motor (`apps/api`):**
+  - `SddIntegrationService.analyzeArtifacts` (`GET /projects/:id/analyze`) delega en la nueva `buildSddAnalyzeReportV2` (`sdd-analyze-v2.util.ts`) cuando `project.specEngineVersion === "V2"`. El análisis parte del `SystemSpecGraph` de la etapa: `validateSystemSpecGraph`, `evaluateSystemSpecSemaphore` y los compilados de `compileSystemSpecBundle` (Spec, OpenAPI, pantallas, infra, `AGENTS.md`), la misma rama que el handoff V2.
+  - Ya no se reportan como faltantes en V2 Blueprint ni Flujos (no aplican), ni los espejos `docs/sdd/` o rutas de gobernanza V1 (`AGENTS.md` se compila del grafo); CU, HU y UX pasan a opcionales.
+  - Tasks se lee del SSOT (`tasksJson` de etapa/proyecto o `tasksContent`) y su ausencia bloquea, como en el gate V2. La exactitud cascada se calcula sobre los compilados del grafo y sin puntuar vistas comerciales.
+- **Tipos (`packages/shared-types`):** `SddAnalyzeReport` suma `specEngine` y `systemSpec`; `SddArtifactPresence` suma `notApplicable` y `optional`; la gobernanza, `compiledFromGraph`.
+- **Panel del semáforo (`apps/web`):** `AnalyzeDashboard` muestra el bloque «Grafo V2», tiles «N/A» y «opcional», y gobernanza compilada; nueva categoría de hallazgos «Grafo V2».
+- **Pruebas:** `sdd-analyze-v2.util.spec.ts`.
+
 ## [v2.5.0] — 2026-12-08
 
 ### Added — Validador interactivo HITL de MDD V2 («Validar MDD») con checkboxes antes de generar entregables

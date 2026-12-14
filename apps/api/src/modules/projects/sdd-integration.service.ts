@@ -94,6 +94,7 @@ import {
 } from "./handoff-export.util.js";
 import { parseTasksV2 } from "../engine/task-v2/tasks-parser-v2.js";
 import { resolveProjectTasksSsot, type ProjectTasksSsot } from "./tasks-ssot-resolve.util.js";
+import { buildSddAnalyzeReportV2 } from "./sdd-analyze-v2.util.js";
 
 type ProjectWithStages = Project & {
   stages: Array<Stage & { estimation?: unknown }>;
@@ -723,6 +724,24 @@ export class SddIntegrationService {
     const deliverables = resolveStageDeliverables(project, stage, "analyze").deliverables;
     const mdd = (stage?.mddContent ?? "").trim();
     const featureDir = specKitFeatureDir(stage?.ordinal ?? 1, project.name);
+
+    // V2: el análisis se hace sobre el SystemSpecGraph y sus compilados, no sobre la prosa de V1.
+    if ((project as { specEngineVersion?: SpecEngineVersion }).specEngineVersion === "V2") {
+      const tasksSsot = resolveProjectTasksSsot({
+        tasksContent: deliverables.tasksContent ?? project.tasksContent,
+        tasksJson: project.tasksJson,
+        stageTasksJson: stage?.tasksJson,
+      });
+      return buildSddAnalyzeReportV2({
+        project,
+        stage: stage ?? null,
+        featureDir,
+        tasksMarkdown: tasksSsot.markdown,
+        useCasesMarkdown: deliverables.useCasesContent ?? project.useCasesContent,
+        userStoriesMarkdown: deliverables.userStoriesContent ?? project.userStoriesContent,
+        uxUiGuideMarkdown: deliverables.uxUiGuideContent ?? project.uxUiGuideContent,
+      });
+    }
 
     const conformance = {
       blueprint: this.conformance.checkBlueprint(mdd, deliverables.blueprintContent ?? null),

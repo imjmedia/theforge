@@ -93,19 +93,34 @@ export function AnalyzeDashboard({ projectId, className, onReportLoaded }: Analy
     {} as Record<SddGapCategory, string[]>,
   );
 
-  const artifactTiles = [
-    ["MDD", report.artifacts.mdd.present, report.artifacts.mdd.wordCount],
-    ["Spec", report.artifacts.spec.present, report.artifacts.spec.wordCount],
-    ["Plan", report.artifacts.blueprint.present, report.artifacts.blueprint.wordCount],
-    ["Casos", report.artifacts.useCases?.present ?? false, report.artifacts.useCases?.wordCount ?? 0],
-    ["H.U.", report.artifacts.userStories?.present ?? false, report.artifacts.userStories?.wordCount ?? 0],
-    ["Tasks", report.artifacts.tasks.present, report.artifacts.tasks.totalTasks],
-    ["API", report.artifacts.apiContracts.present, report.artifacts.apiContracts.wordCount],
-    ["Flujos", report.artifacts.logicFlows.present, report.artifacts.logicFlows.wordCount],
-    ["UX", report.artifacts.uxUiGuide?.present ?? false, report.artifacts.uxUiGuide?.wordCount ?? 0],
-    ["Infra", report.artifacts.infra.present, report.artifacts.infra.wordCount],
-    ["Gov IA", report.artifacts.agentGovernance?.present ?? false, report.artifacts.agentGovernance?.fileCount ?? 0],
-  ] as const;
+  type TileState = "ok" | "missing" | "na" | "optional";
+  const tileState = (
+    a: { present: boolean; notApplicable?: boolean; optional?: boolean } | undefined,
+  ): TileState => {
+    if (a?.notApplicable) return "na";
+    if (a?.present) return "ok";
+    return a?.optional ? "optional" : "missing";
+  };
+  const isV2 = report.specEngine === "V2";
+
+  const artifactTiles: Array<[string, TileState, number]> = [
+    ["MDD", tileState(report.artifacts.mdd), report.artifacts.mdd.wordCount],
+    ["Spec", tileState(report.artifacts.spec), report.artifacts.spec.wordCount],
+    ["Plan", tileState(report.artifacts.blueprint), report.artifacts.blueprint.wordCount],
+    ["Casos", tileState(report.artifacts.useCases), report.artifacts.useCases?.wordCount ?? 0],
+    ["H.U.", tileState(report.artifacts.userStories), report.artifacts.userStories?.wordCount ?? 0],
+    ["Tasks", tileState(report.artifacts.tasks), report.artifacts.tasks.totalTasks],
+    ["API", tileState(report.artifacts.apiContracts), report.artifacts.apiContracts.wordCount],
+    ["Flujos", tileState(report.artifacts.logicFlows), report.artifacts.logicFlows.wordCount],
+    ["UX", tileState(report.artifacts.uxUiGuide), report.artifacts.uxUiGuide?.wordCount ?? 0],
+    ["Infra", tileState(report.artifacts.infra), report.artifacts.infra.wordCount],
+    [
+      "Gov IA",
+      tileState(report.artifacts.agentGovernance),
+      report.artifacts.agentGovernance?.fileCount ?? 0,
+    ],
+  ];
+  const TILE_MARK: Record<TileState, string> = { ok: "✓", missing: "—", na: "N/A", optional: "opcional" };
 
   return (
     <div className={cn("space-y-4 p-4 text-sm", className)}>
@@ -115,7 +130,8 @@ export function AnalyzeDashboard({ projectId, className, onReportLoaded }: Analy
           <div>
             <p className="font-semibold">Analizar — consistencia SDD</p>
             <p className="text-xs text-[color-mix(in_oklch,var(--foreground)_85%,var(--muted-foreground))]">
-              {report.featureDir} · semáforo {report.semaphore ?? "—"}
+              {report.featureDir}
+              {isV2 ? " · motor V2" : ""} · semáforo {report.semaphore ?? "—"}
               {accuracy
                 ? ` · exactitud docs ${accuracy.docScore}% / tasks ${accuracy.taskScore}%`
                 : ""}
@@ -144,6 +160,26 @@ export function AnalyzeDashboard({ projectId, className, onReportLoaded }: Analy
         </div>
       </div>
 
+      {report.systemSpec ? (
+        <div
+          className={cn(
+            "rounded-lg px-3 py-2 text-xs",
+            report.systemSpec.valid
+              ? "bg-[color-mix(in_oklch,var(--success)_10%,var(--card))]"
+              : "bg-[color-mix(in_oklch,var(--destructive)_10%,var(--card))]",
+          )}
+        >
+          <p className="font-semibold">Grafo V2 (SystemSpecGraph)</p>
+          <p>
+            {report.systemSpec.present
+              ? `${report.systemSpec.valid ? "Válido ✓" : `${report.systemSpec.errorCount} error(es) ✗`} · ${report.systemSpec.entityCount} entidades · ${report.systemSpec.endpointCount} endpoints · ${report.systemSpec.screenCount} pantallas`
+              : "Ausente — genera el MDD V2"}
+            {report.systemSpec.quality != null ? ` · calidad ${report.systemSpec.quality}` : ""}
+            {report.systemSpec.warningCount > 0 ? ` · ${report.systemSpec.warningCount} aviso(s)` : ""}
+          </p>
+        </div>
+      ) : null}
+
       {accuracy ? (
         <div
           className={cn(
@@ -170,19 +206,26 @@ export function AnalyzeDashboard({ projectId, className, onReportLoaded }: Analy
       ) : null}
 
       <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3 lg:grid-cols-4">
-        {artifactTiles.map(([label, ok, meta]) => (
+        {artifactTiles.map(([label, state, meta]) => (
           <div
             key={label}
             className={cn(
               "rounded-md px-2 py-1.5",
-              ok
-                ? "bg-[color-mix(in_oklch,var(--success)_12%,var(--card))]"
-                : "bg-[color-mix(in_oklch,var(--destructive)_10%,var(--card))]",
+              state === "ok" && "bg-[color-mix(in_oklch,var(--success)_12%,var(--card))]",
+              state === "missing" && "bg-[color-mix(in_oklch,var(--destructive)_10%,var(--card))]",
+              (state === "na" || state === "optional") &&
+                "bg-[color-mix(in_oklch,var(--muted)_45%,var(--card))] text-[var(--muted-foreground)]",
             )}
-            title={typeof meta === "number" && meta > 0 ? `${meta} ${label === "Tasks" ? "ítems" : "palabras"}` : undefined}
+            title={
+              state === "na"
+                ? "No aplica en el motor V2: el contrato se compila del grafo"
+                : meta > 0
+                  ? `${meta} ${label === "Tasks" ? "ítems" : "palabras"}`
+                  : undefined
+            }
           >
             <span className="font-medium">{label}</span>
-            <span className="ml-1 opacity-80">{ok ? "✓" : "—"}</span>
+            <span className="ml-1 opacity-80">{TILE_MARK[state]}</span>
           </div>
         ))}
       </div>
@@ -208,6 +251,13 @@ export function AnalyzeDashboard({ projectId, className, onReportLoaded }: Analy
       {report.artifacts.agentGovernance ? (
         <div className="rounded-lg border border-[var(--border)] p-3 text-xs">
           <p className="mb-1 font-semibold">Gobernanza IA</p>
+          {report.artifacts.agentGovernance.compiledFromGraph ? (
+            <p>
+              {report.artifacts.agentGovernance.present
+                ? "AGENTS.md compilado del grafo V2 (sin espejos docs/sdd)."
+                : "Sin grafo V2: AGENTS.md no se puede compilar."}
+            </p>
+          ) : (
           <p>
             Archivos: {report.artifacts.agentGovernance.fileCount}
             {report.artifacts.agentGovernance.pathAlignmentOk ? (
@@ -216,6 +266,7 @@ export function AnalyzeDashboard({ projectId, className, onReportLoaded }: Analy
               <span className="ml-2 text-[var(--warning)]">· espejos incompletos</span>
             )}
           </p>
+          )}
           {report.artifacts.agentGovernance.missingRequiredPaths.length > 0 ? (
             <ul className="mt-1 list-inside list-disc text-[var(--warning)]">
               {report.artifacts.agentGovernance.missingRequiredPaths.slice(0, 5).map((p) => (
