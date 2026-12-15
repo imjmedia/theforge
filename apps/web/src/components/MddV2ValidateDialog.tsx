@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -8,6 +8,8 @@ import {
 } from "lucide-react";
 import {
   buildMddValidationApplyPrompt,
+  compareMddValidationFindings,
+  type MddValidationComparison,
   type MddValidationFinding,
   type MddValidationFindingCategory,
   type MddValidationFindingSeverity,
@@ -73,6 +75,7 @@ const SEVERITY_META: Record<
  * 1) Al abrir ejecuta chequeo determinista (0 ms, 0 tokens).
  * 2) Bajo demanda ejecuta 1 análisis IA (faltantes, fuera de alcance, seguridad/datos, mejoras).
  * 3) Los checkboxes seleccionados se envían como instrucción estructurada al chat MDD V2.
+ * 4) Al terminar se reabre, revalida y muestra qué se resolvió, qué sigue pendiente y qué es nuevo.
  */
 export function MddV2ValidateDialog({
   open,
@@ -87,6 +90,9 @@ export function MddV2ValidateDialog({
   const [result, setResult] = useState<MddValidationResponse | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [extraNotes, setExtraNotes] = useState("");
+  const [comparison, setComparison] = useState<MddValidationComparison | null>(null);
+  /** Hallazgos previos a la última aplicación, a la espera de compararse con la revalidación. */
+  const appliedRef = useRef<{ before: MddValidationFinding[]; selected: MddValidationFinding[] } | null>(null);
 
   const runValidation = useCallback(
     async (useLlm: boolean) => {
@@ -112,6 +118,11 @@ export function MddV2ValidateDialog({
         }
         const data = (await res.json()) as MddValidationResponse;
         setResult(data);
+        const applied = appliedRef.current;
+        if (applied && !useLlm) {
+          appliedRef.current = null;
+          setComparison(compareMddValidationFindings(applied.before, applied.selected, data.findings));
+        }
         setSelectedIds(
           new Set(data.findings.filter((f) => f.severity === "high").map((f) => f.id)),
         );
@@ -128,6 +139,7 @@ export function MddV2ValidateDialog({
   useEffect(() => {
     if (!open) return;
     setResult(null);
+    setComparison(null);
     setSelectedIds(new Set());
     setExtraNotes("");
     setError(null);
@@ -158,11 +170,20 @@ export function MddV2ValidateDialog({
   const handleApplySelected = () => {
     const prompt = buildMddValidationApplyPrompt(selectedFindings, extraNotes);
     if (!prompt) return;
+    const applied = { before: findings, selected: selectedFindings };
+    const initialStageId = useWorkshopStore.getState().activeStageId;
     setApplying(true);
     onOpenChange(false);
     void useWorkshopStore
       .getState()
       .sendMessage(prompt, "mdd")
+      .then(() => {
+        const state = useWorkshopStore.getState();
+        // Con error, o si se cambió de proyecto/etapa, no hay resultado que comparar: el chat ya muestra el fallo.
+        if (state.error || state.projectId !== projectId || state.activeStageId !== initialStageId) return;
+        appliedRef.current = applied;
+        onOpenChange(true);
+      })
       .finally(() => setApplying(false));
   };
 
@@ -238,6 +259,30 @@ export function MddV2ValidateDialog({
             >
               {error}
             </p>
+          ) : null}
+
+          {comparison ? (
+            <div
+              role="status"
+              className="space-y-1 rounded-lg border border-[var(--border)] bg-[color-mix(in_oklch,var(--muted)_40%,var(--card))] px-3 py-2 text-xs text-[var(--foreground)]"
+            >
+              <p className="font-semibold">
+                Resultado de aplicar: {comparison.resolved.length} resueltos ·{" "}
+                {comparison.pending.length} pendientes · {comparison.introduced.length} nuevos
+              </p>
+              {comparison.introduced.length > 0 ? (
+                <ul className="list-disc space-y-0.5 pl-4 text-[11px]">
+                  {comparison.introduced.map((f) => (
+                    <li key={f.id}>Nuevo: {f.description}</li>
+                  ))}
+                </ul>
+              ) : null}
+              {comparison.unverified.length > 0 ? (
+                <p className="text-[11px] text-[var(--foreground-subtle)]">
+                  {comparison.unverified.length} de IA sin comprobar: usa «Analizar con IA» para revisarlos.
+                </p>
+              ) : null}
+            </div>
           ) : null}
 
           {result?.summary ? (

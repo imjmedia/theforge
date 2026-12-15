@@ -23,6 +23,8 @@ export const mddValidationFindingSchema = z.object({
   description: z.string().min(1),
   suggestion: z.string().min(1),
   refs: z.array(z.string()).default([]),
+  /** Identidad estable entre validaciones; solo en hallazgos deterministas (los de IA no son reproducibles). */
+  key: z.string().optional(),
 });
 export type MddValidationFinding = z.infer<typeof mddValidationFindingSchema>;
 
@@ -73,4 +75,33 @@ export function buildMddValidationApplyPrompt(
   }
 
   return lines.join("\n");
+}
+
+export interface MddValidationComparison {
+  /** Seleccionados que ya no aparecen. */
+  resolved: MddValidationFinding[];
+  /** Seleccionados que siguen apareciendo. */
+  pending: MddValidationFinding[];
+  /** No existían antes de aplicar. */
+  introduced: MddValidationFinding[];
+  /** Seleccionados de IA: la revalidación determinista no puede comprobarlos. */
+  unverified: MddValidationFinding[];
+}
+
+/** Compara los hallazgos deterministas antes y después de aplicar las mejoras seleccionadas. */
+export function compareMddValidationFindings(
+  before: readonly MddValidationFinding[],
+  selected: readonly MddValidationFinding[],
+  after: readonly MddValidationFinding[],
+): MddValidationComparison {
+  const keysOf = (list: readonly MddValidationFinding[]) => new Set(list.flatMap((f) => (f.key ? [f.key] : [])));
+  const beforeKeys = keysOf(before);
+  const afterKeys = keysOf(after);
+  const verifiable = selected.filter((f) => f.key);
+  return {
+    resolved: verifiable.filter((f) => !afterKeys.has(f.key!)),
+    pending: verifiable.filter((f) => afterKeys.has(f.key!)),
+    introduced: after.filter((f) => f.key && !beforeKeys.has(f.key)),
+    unverified: selected.filter((f) => !f.key),
+  };
 }

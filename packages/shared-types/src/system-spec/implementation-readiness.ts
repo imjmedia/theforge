@@ -6,6 +6,10 @@ export interface ImplementationReadinessGap {
   area: "business" | "security" | "rbac" | "invariant";
   description: string;
   refs: string[];
+  /** Identidad estable del hueco entre validaciones (no depende del orden ni del texto). */
+  key: string;
+  /** Cambio concreto a aplicar; si falta, se propone completar lo descrito. */
+  suggestion?: string;
 }
 
 const UNPINNED_RE = /por\s+(fijar|definir|decidir)|\b(tbd|tba|latest)\b|^\s*\*\s*$|pendiente/i;
@@ -19,11 +23,60 @@ const MONETARY_FIELD_EXCLUDE_RE = /(?:_cents|_currency|_code|_id|_status|_type|_
 const STRING_TYPE_RE = /^(?:string|varchar(?:\(\d+\))?|text|char(?:\(\d+\))?)$/i;
 const PLACEHOLDER_QUANTITY_RE = /\bX\s+(?:tokens?|usuarios?|users?|peticiones?|requests?|mensajes?|GB|MB)\b/i;
 
-const GENERIC_RESPONSE_PROP_RE = /^(ok|data|items|results?|total|count|page|limit|cursor|nextcursor|message|mensaje|success|id)$/i;
+/** Envoltorio y paginación de la respuesta (claves ya normalizadas con `normKey`): nunca son columnas. */
+const GENERIC_RESPONSE_KEY_RE =
+  /^(ok|success|message|mensaje|id|data|datos|items|elementos|results?|resultados?|count|total(count|items|pages|elementos|paginas|resultados)?|page(size|number|token)?|perpage|pagina(actual)?|limite?|offset|(next|prev|previous)(cursor|page|pagetoken|token)|cursor(siguiente|anterior)?|(siguiente|anterior|proximo|proxima)(cursor|pagina)|has(more|next|nextpage|previouspage)|haymas|tienemas)$/;
+
+/** Extensión OpenAPI que declara un dato de respuesta como calculado (sin columna que lo persista). */
+export const CALCULATED_RESPONSE_MARK = "x-calculado";
+const CALCULATED_DESCRIPTION_RE =
+  /\b(se\s+calcula|calculad[oa]s?|derivad[oa]s?|computed|no\s+(se\s+)?(persiste|guarda|almacena)|no\s+persistid[oa]s?)\b/i;
+const NOT_CALCULATED_RE = /\bno\s+(se\s+calcula|(es|son|est[aá]n?)\s+(calculad|derivad|computed))/i;
+
+type ResponseSchemaNode = { description?: unknown; properties?: Record<string, unknown> } & Record<string, unknown>;
+
+/** ¿El nodo del `responseSchema` está marcado (o descrito) como calculado? */
+function isCalculatedResponseNode(node: unknown): boolean {
+  if (!node || typeof node !== "object") return false;
+  const n = node as ResponseSchemaNode;
+  if (typeof n[CALCULATED_RESPONSE_MARK] === "boolean") return n[CALCULATED_RESPONSE_MARK] === true;
+  return (
+    typeof n.description === "string" &&
+    CALCULATED_DESCRIPTION_RE.test(n.description) &&
+    !NOT_CALCULATED_RE.test(n.description)
+  );
+}
+
+/**
+ * Restaura las marcas `x-calculado` del grafo anterior que el LLM omitió al reescribirlo completo.
+ * Solo actúa sobre el mismo método + ruta + propiedad y respeta un valor explícito nuevo.
+ */
+export function preserveCalculatedResponseMarks(next: SystemSpecGraph, previous?: SystemSpecGraph): SystemSpecGraph {
+  if (!previous) return next;
+  const before = new Map(previous.endpoints.map((e) => [`${e.method} ${e.path}`, e.responseSchema as ResponseSchemaNode | undefined]));
+  const restore = (node: unknown, prev: unknown): unknown => {
+    if (!node || typeof node !== "object" || !prev || typeof prev !== "object") return node;
+    if ((prev as ResponseSchemaNode)[CALCULATED_RESPONSE_MARK] !== true || CALCULATED_RESPONSE_MARK in node) return node;
+    return { ...node, [CALCULATED_RESPONSE_MARK]: true };
+  };
+  return {
+    ...next,
+    endpoints: next.endpoints.map((ep) => {
+      const prev = before.get(`${ep.method} ${ep.path}`);
+      if (!prev || !ep.responseSchema) return ep;
+      const schema = restore(ep.responseSchema, prev) as ResponseSchemaNode;
+      if (!schema.properties) return { ...ep, responseSchema: schema };
+      const properties = Object.fromEntries(
+        Object.entries(schema.properties).map(([name, node]) => [name, restore(node, prev.properties?.[name])]),
+      );
+      return { ...ep, responseSchema: { ...schema, properties } };
+    }),
+  };
+}
 const REPORT_SEGMENT_RE = /informe|reporte|report|resumen|resultado/i;
 
 function normKey(s: string): string {
-  return s.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().replace(/[^a-z0-9]/g, "");
+  return s.normalize("NFD").replace(/[^a-z0-9]/gi, "").toLowerCase();
 }
 
 function singularTokens(s: string): string[] {
@@ -92,6 +145,7 @@ export function collectImplementationReadinessGaps(
     gaps.push({
       severity: "medium",
       area: "business",
+      key: "versiones",
       description: `${parts.join("; ")}. El agente implementador tendrá que elegir versiones por su cuenta; fíjalas en el grafo (stack.packages) antes de implementar.`,
       refs: unpinned.slice(0, 12),
     });
@@ -107,6 +161,7 @@ export function collectImplementationReadinessGaps(
     gaps.push({
       severity: "high",
       area: "security",
+      key: "rol-bd",
       description:
         "Hay una restricción de privilegios en base de datos (append-only / solo INSERT y SELECT) pero ninguna variable de entorno nombra el rol de servicio ni el de archivado. La migración no puede crear los GRANT sin inventar nombres; declara p. ej. DB_SERVICE_ROLE y DB_ARCHIVE_ROLE en infra.envVars.",
       refs: restricted,
@@ -121,6 +176,7 @@ export function collectImplementationReadinessGaps(
     gaps.push({
       severity: "medium",
       area: "business",
+      key: "eventos",
       description:
         "El diseño menciona una arquitectura orientada a eventos pero no define ningún evento (nombre, productor, consumidores, carga). Los puertos quedarán vacíos; declara cada evento como ADR con id `evento-<nombre>`.",
       refs: [],
@@ -136,6 +192,7 @@ export function collectImplementationReadinessGaps(
     gaps.push({
       severity: "high",
       area: "invariant",
+      key: "outbox",
       description:
         "El patrón Outbox está activo o mencionado, pero falta la entidad `OutboxEvent` (`outbox_events`) en el modelo de datos y el flujo atómico de publicación hacia la cola/broker.",
       refs: ["outbox_events"],
@@ -155,6 +212,7 @@ export function collectImplementationReadinessGaps(
       gaps.push({
         severity: "medium",
         area: "business",
+        key: "patrones",
         description: `Los siguientes patrones SSOT marcados con [X] no tienen bajada concreta en ADRs ni invariantes: ${undocumented.map((p) => p.label).join(", ")}. Documenta umbrales, responsabilidades y alcance por módulo.`,
         refs: undocumented.map((p) => p.id),
       });
@@ -178,6 +236,7 @@ export function collectImplementationReadinessGaps(
     gaps.push({
       severity: "medium",
       area: "invariant",
+      key: "monetarios",
       description: `Campos monetarios o de costo declarados como String en lugar de Decimal numérico (${stringMoneyFields.join(", ")}). Usa DECIMAL(12,6) o DECIMAL(10,2).`,
       refs: stringMoneyFields.slice(0, 12),
     });
@@ -195,6 +254,7 @@ export function collectImplementationReadinessGaps(
     gaps.push({
       severity: "low",
       area: "business",
+      key: "placeholders",
       description:
         "Se detectaron placeholders numéricos sin concretar (p. ej. «X tokens/mes»). Reemplázalos por una cuota configurable en entidad/variable o un supuesto numérico en ADR.",
       refs: placeholderSources.slice(0, 8),
@@ -212,6 +272,7 @@ export function collectImplementationReadinessGaps(
       gaps.push({
         severity: "medium",
         area: "business",
+        key: "puertos",
         description: `El servicio \`${apiSvc.name}\` expone el puerto contenedor ${containerPort} (${apiSvc.ports[0]}), pero \`${portEnv!.name}\` tiene ejemplo ${envPortNum}. Alinea puertos con Dokploy/proxy y CORS.`,
         refs: [apiSvc.name, portEnv!.name],
       });
@@ -240,6 +301,7 @@ function collectDistributionReadinessGaps(spec: SystemSpecGraph): Implementation
     gaps.push({
       severity: "medium",
       area: "business",
+      key: "licencias",
       description: `Las siguientes ediciones tienen licencia sin fijar (${unpinnedLicenses.join(", ")}). Declara una licencia concreta (ej. Apache-2.0, MIT, Proprietary) antes de exportar repositorios separados.`,
       refs: unpinnedLicenses,
     });
@@ -251,6 +313,7 @@ function collectDistributionReadinessGaps(spec: SystemSpecGraph): Implementation
     gaps.push({
       severity: "medium",
       area: "business",
+      key: "extension-points",
       description: `Hay módulos en ediciones derivadas (${derivedServices.map((s) => s.name).join(", ")}) pero ningún extensionPoint declarado en distribution.extensionPoints. Documenta los puertos de extensión para mantener desacoplado el núcleo.`,
       refs: derivedServices.map((s) => s.name),
     });
@@ -279,13 +342,19 @@ function collectResponseCoverageGaps(spec: SystemSpecGraph): ImplementationReadi
     const covers = (key: string) =>
       fieldKeys.some((f) => f === key || (key.length >= 5 && f.length >= 5 && (f.includes(key) || key.includes(f))));
 
-    const props = Object.keys((ep.responseSchema as { properties?: Record<string, unknown> } | undefined)?.properties ?? {});
-    const missing = props.filter((p) => !GENERIC_RESPONSE_PROP_RE.test(p) && !covers(normKey(p)));
+    const schema = ep.responseSchema as ResponseSchemaNode | undefined;
+    // Respuesta calculada por completo (p. ej. un resumen agregado): nada que persistir.
+    if (isCalculatedResponseNode(schema)) continue;
+    const missing = Object.entries(schema?.properties ?? {})
+      .filter(([p, node]) => !GENERIC_RESPONSE_KEY_RE.test(normKey(p)) && !covers(normKey(p)) && !isCalculatedResponseNode(node))
+      .map(([p]) => p);
     if (missing.length > 0) {
       gaps.push({
         severity: "low",
         area: "business",
-        description: `GET ${ep.path} devuelve ${missing.map((m) => `\`${m}\``).join(", ")} pero la entidad \`${entity.name}\` no tiene campo equivalente. Si es un dato persistido, agrega la columna/tabla; si se calcula, documéntalo.`,
+        description: `GET ${ep.path} devuelve ${missing.map((m) => `\`${m}\``).join(", ")} pero la entidad \`${entity.name}\` no tiene campo equivalente. Si es un dato persistido, agrega la columna/tabla; si se calcula, márcalo como calculado.`,
+        key: `respuesta:GET ${ep.path}`,
+        suggestion: `En GET ${ep.path}, declara como calculados (no persistidos) ${missing.map((m) => `\`${m}\``).join(", ")}: añade \`"${CALCULATED_RESPONSE_MARK}": true\` y una \`description\` con su origen en cada propiedad de \`responseSchema\`. No agregues columnas, salvo para los que las notas adicionales pidan guardar.`,
         refs: [`GET ${ep.path}`, ...missing.slice(0, 6)],
       });
     }
@@ -297,6 +366,8 @@ function collectResponseCoverageGaps(spec: SystemSpecGraph): ImplementationReadi
         gaps.push({
           severity: "medium",
           area: "business",
+          key: `informe:GET ${ep.path}`,
+          suggestion: `Declara en \`${entity.name}\` la columna que guarda «${segment}» (p. ej. JSONB) o la entidad que lo almacena. Solo si las notas adicionales indican que se calcula en cada petición, añade en su lugar \`"${CALCULATED_RESPONSE_MARK}": true\` en la raíz de \`responseSchema\`.`,
           description: `GET ${ep.path} sirve un «${segment}» persistido, pero la entidad \`${entity.name}\` no tiene ningún campo para guardarlo. Declara la columna (p. ej. JSONB) o la entidad que lo almacena.`,
           refs: [`GET ${ep.path}`, entity.name],
         });
@@ -329,6 +400,7 @@ function collectRbacReadWithoutGetGaps(spec: SystemSpecGraph): ImplementationRea
       gaps.push({
         severity: "medium",
         area: "rbac",
+        key: `rbac:${key}`,
         description: `La matriz RBAC concede \`read\` sobre \`${resource}\` a ${[...roles].join(", ")}, pero ningún endpoint GET lo expone. La pantalla o consumidor que lo necesite no tendrá contrato; agrega el GET o retira el permiso.`,
         refs: [resource],
       });

@@ -8,6 +8,7 @@ Reglas:
 - Ids únicos, estables y en minúsculas con guiones o snake_case.
 - Cubre: actores/roles, entidades con campos y claves, relaciones, endpoints/contratos, reglas de negocio e invariantes, permisos RBAC por rol y recurso, decisiones de stack y seguridad.
 - Cada endpoint que muta datos debe declarar el rol autorizado, y los endpoints críticos (`POST`, `PUT`, `PATCH`) deben incluir `requestSchema` y `responseSchema` (JSON Schema compacto) además de `errorCodes`.
+- Datos calculados en respuestas: si una propiedad de `responseSchema` no corresponde a ningún campo de `targetEntity` porque se calcula al responder (p. ej. `truncado`, `fragmentos`), añade en esa propiedad `"x-calculado": true` y una `description` con su origen. Si el dato debe guardarse, declara el campo en la entidad. No crees columnas para paginación (`cursor`, `siguienteCursor`, `total`). Conserva las marcas `x-calculado` existentes.
 - Auditoría forense en sistemas `high_security` (autenticación, RBAC, multi-tenant o datos sensibles): la entidad de auditoría (p. ej. `AuditLog` / `audit_logs`) DEBE incluir las columnas `ip_address` (`VARCHAR(45)`, opcional) y `user_agent` (`String`, opcional).
 - No inventes integraciones ni reglas ajenas al alcance; lo desconocido va como supuesto explícito.
 - Forma de los datos: `constraints` de cada campo son objetos `{"type":"required|unique|index|default|foreign_key", ...}`, nunca strings; la clave primaria va en `entity.primaryKey`. Todos los campos de `stack` son strings (p. ej. `"PostgreSQL 16"`), nunca objetos.

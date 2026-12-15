@@ -97,6 +97,7 @@ export function collectDeterministicMddV2Findings(
       title: "Error estructural del SystemSpecGraph",
       description: err,
       suggestion: `Corrige esta inconsistencia estructural en el SystemSpecGraph: ${err}`,
+      key: `error:${err}`,
       refs: [],
     });
   });
@@ -110,6 +111,7 @@ export function collectDeterministicMddV2Findings(
       title: "Advertencia de consistencia del grafo",
       description: warn,
       suggestion: `Resuelve la advertencia detectada: ${warn}`,
+      key: `advertencia:${warn}`,
       refs: [],
     });
   });
@@ -122,7 +124,8 @@ export function collectDeterministicMddV2Findings(
       severity: gap.severity,
       title: `Readiness (${gap.area})`,
       description: gap.description,
-      suggestion: `Completa en el SystemSpecGraph: ${gap.description}`,
+      suggestion: gap.suggestion ?? `Completa en el SystemSpecGraph: ${gap.description}`,
+      key: `readiness:${gap.key}`,
       refs: gap.refs ?? [],
     });
   });

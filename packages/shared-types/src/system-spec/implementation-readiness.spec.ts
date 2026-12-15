@@ -5,8 +5,10 @@ import {
   collectImplementationReadinessGaps,
   compileSystemSpecToMdd7Sections,
   compileSystemSpecToSpecMd,
+  preserveCalculatedResponseMarks,
   systemSpecGraphSchema,
 } from "./index.js";
+import { compareMddValidationFindings, type MddValidationFinding } from "./validate-mdd.schema.js";
 
 const spec = systemSpecGraphSchema.parse({
   projectName: "Ghost",
@@ -106,5 +108,68 @@ describe("implementation-readiness — distribución multi-edición", () => {
     const distGaps = collectImplementationReadinessGaps(multi);
     assert.ok(distGaps.some((g) => g.refs.includes("oss-core") && /licencia/i.test(g.description)));
     assert.ok(distGaps.some((g) => g.refs.includes("enterprise-sso") && /extensionPoint/i.test(g.description)));
+  });
+});
+
+describe("brechas de preparación: datos calculados y paginación", () => {
+  const build = (properties: Record<string, unknown>, root: Record<string, unknown> = {}, path = "/documentos/{id}/vista-previa") =>
+    systemSpecGraphSchema.parse({
+      projectName: "Demo",
+      summary: "Demo",
+      stack: { database: "PostgreSQL 16" },
+      entities: [{ name: "Documento", fields: [{ name: "id", type: "uuid" }] }],
+      endpoints: [{ path, method: "GET", targetEntity: "Documento", responseSchema: { type: "object", properties, ...root } }],
+    });
+  const coverage = (s: ReturnType<typeof build>) =>
+    collectImplementationReadinessGaps(s).filter((g) => /^(respuesta|informe):/.test(g.key));
+
+  it("no exige columnas para paginación en español ni inglés", () => {
+    const names = ["siguienteCursor", "siguiente_cursor", "next_cursor", "nextCursor", "hasMore", "totalPages", "página", "límite"];
+    assert.deepEqual(coverage(build(Object.fromEntries(names.map((n) => [n, { type: "string" }])))), []);
+  });
+
+  it("sigue marcando lo no declarado y lo cierra con x-calculado o description", () => {
+    const open = coverage(build({ truncado: { type: "boolean" }, tipo: { type: "string" } }));
+    assert.equal(open.length, 1);
+    assert.match(open[0]!.suggestion ?? "", /x-calculado/);
+    assert.deepEqual(
+      coverage(build({ truncado: { type: "boolean", "x-calculado": true }, tipo: { type: "string", description: "Se calcula del MIME." } })),
+      [],
+    );
+  });
+
+  it("no acepta una negación ni un x-calculado en false", () => {
+    assert.equal(coverage(build({ tipo: { type: "string", description: "No es calculado." } })).length, 1);
+    assert.equal(coverage(build({ tipo: { type: "string", description: "Calculado", "x-calculado": false } })).length, 1);
+  });
+
+  it("la marca en la raíz cierra también los informes calculados", () => {
+    const path = "/documentos/{id}/resumen";
+    assert.equal(coverage(build({ promedio: { type: "number" } }, {}, path)).length, 2);
+    assert.deepEqual(coverage(build({ promedio: { type: "number" } }, { "x-calculado": true }, path)), []);
+  });
+
+  it("preserveCalculatedResponseMarks restaura la marca omitida y respeta un false explícito", () => {
+    const prev = build({ tipo: { type: "string", "x-calculado": true } });
+    const restored = preserveCalculatedResponseMarks(build({ tipo: { type: "string" }, otro: { type: "string" } }), prev);
+    assert.deepEqual(coverage(restored)[0]!.refs, ["GET /documentos/{id}/vista-previa", "otro"]);
+    const explicit = preserveCalculatedResponseMarks(build({ tipo: { type: "string", "x-calculado": false } }), prev);
+    assert.equal(coverage(explicit).length, 1);
+  });
+});
+
+describe("compareMddValidationFindings", () => {
+  const f = (id: string, key?: string): MddValidationFinding => ({
+    id, key, source: key ? "deterministic" : "ai", category: "improvement", severity: "low",
+    title: id, description: id, suggestion: id, refs: [],
+  });
+
+  it("separa resueltos, pendientes, nuevos y no comprobables aunque cambien los ids", () => {
+    const [a, b, c, ai] = [f("1", "a"), f("2", "b"), f("3", "c"), f("ai-1")];
+    const r = compareMddValidationFindings([a, b, c, ai], [a, b, ai], [f("1", "b"), f("2", "c"), f("3", "d")]);
+    assert.deepEqual(r.resolved.map((x) => x.key), ["a"]);
+    assert.deepEqual(r.pending.map((x) => x.key), ["b"]);
+    assert.deepEqual(r.introduced.map((x) => x.key), ["d"]);
+    assert.deepEqual(r.unverified.map((x) => x.id), ["ai-1"]);
   });
 });
