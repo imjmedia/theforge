@@ -481,4 +481,28 @@ describe("createMddGraphV2 — patrones SSOT y red de seguridad Outbox", () => {
     assert.match(architectHumanPrompts[0]!, /SystemSpecGraph actual \(base a modificar\)/);
     assert.ok(out.systemSpecGraph);
   });
+
+  it("conserva x-calculado al refinar aunque el arquitecto lo omita", async () => {
+    const withEndpoint = (mark: Record<string, unknown>) => ({
+      ...validSpec,
+      endpoints: [
+        { path: "/vista", method: "GET", responseSchema: { type: "object", properties: { truncado: { type: "boolean", ...mark } } } },
+      ],
+    });
+    const llm = {
+      invoke: async (messages: Array<{ content: unknown }>) =>
+        new AIMessage(
+          JSON.stringify(
+            String(messages[0]?.content ?? "").includes("Auditor de Dominio") ? { summary: "ok", gaps: [] } : withEndpoint({}),
+          ),
+        ),
+    } as unknown as InvokableLlm;
+    const out = await createMddGraphV2({ llm }).invoke({
+      dbgaContent: "brief",
+      userInstruction: "Ajusta el resumen",
+      existingSystemSpecGraph: systemSpecGraphSchema.parse(withEndpoint({ "x-calculado": true })),
+      autonomous: true,
+    });
+    assert.equal(out.systemSpecGraph?.endpoints[0]?.responseSchema?.properties?.truncado?.["x-calculado"], true);
+  });
 });

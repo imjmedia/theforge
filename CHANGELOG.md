@@ -4,6 +4,13 @@ Todas las notas relevantes de este repositorio se documentan aquí. El formato s
 
 ## [Unreleased]
 
+### Fixed — «Validar MDD» repetía hallazgos imposibles de cerrar
+
+- **Readiness (`packages/shared-types`):** la cobertura de respuestas GET ignora paginación y envoltorio en español e inglés (`siguienteCursor`, `next_cursor`, `hasMore`…) y respeta los datos calculados, declarados con `"x-calculado": true` en la propiedad o en la raíz de `responseSchema`, o en su `description`. Antes pedía «documéntalo» sin leer esa documentación.
+- **Hallazgos:** cada hueco determinista lleva `key` estable y, en respuestas e informes, una propuesta concreta. Nueva `compareMddValidationFindings`.
+- **Motor V2 (`apps/api`):** el arquitecto declara los datos calculados y `preserveCalculatedResponseMarks` restaura las marcas que el LLM omita al reescribir el grafo.
+- **Diálogo (`apps/web`):** al terminar de aplicar, se reabre, revalida y muestra resueltos, pendientes y nuevos.
+
 ### Fixed — «Analizar consistencia SDD» evaluaba proyectos V2 con reglas de V1
 
 - **Análisis SDD por motor (`apps/api`):**

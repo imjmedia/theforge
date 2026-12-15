@@ -7,6 +7,7 @@ import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
 import {
   collectImplementationReadinessGaps,
+  preserveCalculatedResponseMarks,
   compileSystemSpecBundle,
   evaluateSystemSpecSemaphore,
   formatDistributionBriefBlock,
@@ -590,8 +591,8 @@ export function createMddGraphV2(options: MddGraphV2Options) {
 
   const deterministicCompiler = async (state: MddV2State): Promise<Partial<MddV2State>> => {
     start("deterministic_compiler");
-    const rawSpec = state.systemSpecGraph;
-    if (!rawSpec) return {};
+    if (!state.systemSpecGraph) return {};
+    const rawSpec = preserveCalculatedResponseMarks(state.systemSpecGraph, state.existingSystemSpecGraph);
     let spec = ensureHighSecurityAuditFieldsInSpec(
       ensureOutboxInSpecIfActive(rawSpec, state.activePatternIds),
     );
